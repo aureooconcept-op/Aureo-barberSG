@@ -21,9 +21,15 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS i_cuts ON cuts(created_at,barber_id)`,
   `CREATE INDEX IF NOT EXISTS i_sales ON sales(created_at,barber_id)`
 ];
+// Estructura actual de la base en UNA sola consulta (tablas → columnas, e índices): arranques en frío más rápidos
+const schema = async () => {
+  const m = new Map();
+  for (const x of await Q("SELECT m.type,m.name t,p.name c FROM sqlite_master m LEFT JOIN pragma_table_info(m.name) p WHERE m.type IN('table','index')"))
+    (m.get(x.t) || m.set(x.t, new Set()).get(x.t)).add(x.c);
+  return m;
+};
 // Crea tablas y datos iniciales solo la primera vez (TODO editable desde la app)
 const init = async () => {
-  if ((await Q("SELECT 1 x FROM sqlite_master WHERE name='users'")).length) return;
   await db.batch(SCHEMA, 'write');
   const u = (n, un, role) => ({ sql: 'INSERT INTO users(name,username,pass,role) VALUES(?,?,?,?)', args: [n, un, hash('cambiar123'), role] });
   await db.batch([u('Admin 1', 'admin1', 'admin'), u('Admin 2', 'admin2', 'admin'), ...[1, 2, 3, 4, 5].map(i => u('Barbero ' + i, 'barbero' + i, 'barbero'))], 'write');
@@ -35,8 +41,8 @@ const init = async () => {
     ...[['Cera', 28000], ['Aceite de barba', 35000], ['Shampoo', 22000]].map(x => ({ sql: 'INSERT INTO products(name,price) VALUES(?,?)', args: x }))
   ], 'write');
 };
-const migrate = async () => {
-  const has = async (t, c) => (await Q(`PRAGMA table_info(${t})`)).some(x => x.name == c), st = [];
+const migrate = async S => {
+  const has = (t, c) => !!S.get(t)?.has(c), st = [];
   if (!(await has('products', 'cost'))) st.push('ALTER TABLE products ADD COLUMN cost REAL DEFAULT 0', "UPDATE products SET cost=CASE name WHEN 'Cera' THEN 16000 WHEN 'Aceite de barba' THEN 20000 WHEN 'Shampoo' THEN 13000 ELSE 0 END");
   if (!(await has('sales', 'unit_cost'))) st.push('ALTER TABLE sales ADD COLUMN unit_cost REAL DEFAULT 0');
   if (!(await has('users', 'model'))) st.push("ALTER TABLE users ADD COLUMN model TEXT DEFAULT 'silla'");
@@ -45,10 +51,19 @@ const migrate = async () => {
   if (!(await has('users', 'lunch'))) st.push('ALTER TABLE users ADD COLUMN lunch TEXT');
   if (!(await has('clients', 'consent_at'))) st.push('ALTER TABLE clients ADD COLUMN consent_at TEXT', 'ALTER TABLE clients ADD COLUMN consent_v INT');
   if (!(await has('appointments', 'token'))) st.push('ALTER TABLE appointments ADD COLUMN token TEXT', "UPDATE appointments SET token=lower(hex(randomblob(12)))", 'CREATE UNIQUE INDEX IF NOT EXISTS i_tok ON appointments(token)');
-  st.push('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT)');
-  await db.batch(st, 'write');
+  if (!S.has('settings')) st.push('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT)');
+  // Índices para las consultas frecuentes (semana por barbero, clientes, agenda)
+  for (const [n, d] of [['i_cuts_b', 'cuts(barber_id,created_at)'], ['i_cuts_c', 'cuts(client_id)'], ['i_sales_b', 'sales(barber_id,created_at)'], ['i_ap', 'appointments(barber_id,starts_at)'], ['i_ap_c', 'appointments(client_id)']])
+    if (!S.has(n)) st.push(`CREATE INDEX IF NOT EXISTS ${n} ON ${d}`);
+  if (st.length) await db.batch(st, 'write');
 };
-const ready = init().then(() => migrate().catch(e => { if (!/duplicate/i.test(e.message)) throw e; }));
+const boot = async () => {
+  let S = await schema();
+  if (!S.has('users')) { await init(); S = await schema(); }
+  await migrate(S).catch(e => { if (!/duplicate/i.test(e.message)) throw e; });
+};
+let ready = boot();
+const isReady = () => ready.catch(e => { ready = boot(); throw e; }); // si falla (p. ej. red), el siguiente request reintenta
 
 const A = f => (q, r) => f(q, r).catch(e => r.status(500).json({ error: e.message }));
 const UC = new Map(); // caché de sesión (60 s) para no consultar la base en cada petición
@@ -60,24 +75,28 @@ const me = async q => {
   const u = await one('SELECT id,name,role FROM users WHERE id=? AND active=1', [id]);
   if (u) UC.set(id, { u, t: Date.now() + 6e4 }); return u;
 };
-const auth = (q, r, n) => me(q).then(u => (q.u = u) ? n() : r.status(401).json({ error: 'No autorizado' }), e => r.status(500).json({ error: e.message }));
+const auth = (q, r, n) => me(q).then(u => (q.u = u) ? n() : r.status(401).set('Set-Cookie', 's=; Secure; SameSite=Strict; Path=/; Max-Age=0').json({ error: 'No autorizado' }), e => r.status(500).json({ error: e.message }));
 const adm = (q, r, n) => q.u.role == 'admin' ? n() : r.status(403).json({ error: 'Solo administradores' });
 const isA = q => q.u.role == 'admin' ? 1 : 0;
 
 const app = express();
-app.use(express.json());
+app.disable('x-powered-by');
+app.use(express.json({ limit: '100kb' }));
 if (!process.env.VERCEL) app.use(express.static('public'));
-app.use((q, r, n) => ready.then(n, e => r.status(500).json({ error: 'Base de datos: ' + e.message })));
+app.use('/api', (q, r, n) => { r.set('Cache-Control', 'no-store'); n(); }); // datos privados: nunca en caché
+app.use((q, r, n) => isReady().then(n, e => r.status(500).json({ error: 'Base de datos: ' + e.message })));
+// Cookie "s" (legible por la página, sin datos): indica que hay sesión, para no consultar /api/boot en visitas públicas
+const HINT = 's=1; Secure; SameSite=Strict; Path=/; Max-Age=2592000';
 
 app.post('/api/login', A(async (q, r) => {
   const u = await one('SELECT * FROM users WHERE username=? AND active=1', [String(q.body.username || '').trim().toLowerCase()]);
   const ok = u && cr.timingSafeEqual(Buffer.from(hash(String(q.body.password || ''), u.pass.split(':')[0])), Buffer.from(u.pass));
   if (!ok) return r.status(401).json({ error: 'Usuario o clave incorrectos' });
   const b = u.id + '.' + (Date.now() + 30 * 864e5);
-  r.setHeader('Set-Cookie', `t=${b}.${sig(b)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=2592000`);
+  r.setHeader('Set-Cookie', [`t=${b}.${sig(b)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=2592000`, HINT]);
   r.json({ id: u.id, name: u.name, role: u.role });
 }));
-app.post('/api/logout', (q, r) => { r.setHeader('Set-Cookie', 't=; Path=/; Max-Age=0'); r.json({}); });
+app.post('/api/logout', (q, r) => { r.setHeader('Set-Cookie', ['t=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0', 's=; Secure; SameSite=Strict; Path=/; Max-Age=0']); r.json({}); });
 app.get('/api/me', auth, (q, r) => r.json(q.u));
 
 let CAT = null; // caché del catálogo (10 s); se invalida al editar precios/usuarios
@@ -85,7 +104,7 @@ const loadCat = async () => { const [services, products, barbers] = await Promis
 const catalog = async () => (CAT && CAT.t > Date.now()) ? CAT.v : (CAT = { t: Date.now() + 10e3, v: await loadCat() }).v;
 const view = (q, c) => isA(q) ? c : { services: c.services, products: c.products.map(({ cost, ...x }) => x), barbers: c.barbers.filter(b => b.id == q.u.id) };
 app.get('/api/catalog', auth, A(async (q, r) => r.json(view(q, await catalog()))));
-app.get('/api/boot', auth, A(async (q, r) => r.json({ u: q.u, ...view(q, await catalog()) }))); // sesión + catálogo en una sola petición
+app.get('/api/boot', auth, A(async (q, r) => r.set('Set-Cookie', HINT).json({ u: q.u, ...view(q, await catalog()) }))); // sesión + catálogo en una sola petición
 app.put('/api/catalog/:t', auth, adm, A(async (q, r) => {
   const t = q.params.t; if (!['services', 'products'].includes(t)) return r.sendStatus(404);
   const P = t == 'products', ins = P ? 'INSERT INTO products(name,price,active,cost) VALUES(?,?,?,?)' : "INSERT INTO services(name,price,active,duration,kind) VALUES(?,?,?,?,'corte')";
@@ -228,7 +247,8 @@ async function freeSlots(b, date, d, g, skip = 0) { // b = {id, lunch}; skip = c
 }
 app.get('/api/public/info', A(async (q, r) => {
   const [c, g] = await Promise.all([catalog(), cfgGet()]);
-  r.json({ services: c.services.filter(x => x.kind == 'corte' && x.active).map(({ id, name, price }) => ({ id, name, price })),
+  // información pública: la CDN de Vercel la sirve en caché sin despertar la función
+  r.set('Cache-Control', 'public, max-age=0, s-maxage=30, stale-while-revalidate=300').json({ services: c.services.filter(x => x.kind == 'corte' && x.active).map(({ id, name, price }) => ({ id, name, price })),
     extras: Object.fromEntries(c.services.filter(x => x.kind == 'extra').map(x => [x.name, x.price])), barbers: c.barbers.map(({ id, name }) => ({ id, name })),
     days: g.horizon_days, wa: process.env.SHOP_WHATSAPP || '', biz: { name: g.biz_name, nit: g.biz_nit, email: g.biz_email, phone: g.biz_phone, addr: g.biz_addr } });
 }));
