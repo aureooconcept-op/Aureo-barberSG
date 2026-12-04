@@ -54,6 +54,9 @@ const migrate = async S => {
   if (!has('appointments', 'svc')) st.push('ALTER TABLE appointments ADD COLUMN svc INT', 'ALTER TABLE appointments ADD COLUMN beard INT DEFAULT 0', 'ALTER TABLE appointments ADD COLUMN mask INT DEFAULT 0');
   if (!has('cuts', 'appt_id')) st.push('ALTER TABLE cuts ADD COLUMN appt_id INT');
   if (!has('users', 'must_change')) st.push('ALTER TABLE users ADD COLUMN must_change INT DEFAULT 0');
+  if (!has('cuts', 'pay')) st.push("ALTER TABLE cuts ADD COLUMN pay TEXT DEFAULT 'efectivo'", "ALTER TABLE sales ADD COLUMN pay TEXT DEFAULT 'efectivo'");
+  if (!S.has('timeoff')) st.push('CREATE TABLE IF NOT EXISTS timeoff(id INTEGER PRIMARY KEY,barber_id INT,date TEXT,start TEXT,"end" TEXT,note TEXT,by INT)', 'CREATE INDEX IF NOT EXISTS i_off ON timeoff(date)');
+  if (!S.has('payouts')) st.push('CREATE TABLE IF NOT EXISTS payouts(id INTEGER PRIMARY KEY,barber_id INT,week TEXT,amount REAL,paid_at TEXT,by INT,UNIQUE(barber_id,week))');
   if (!S.has('settings')) st.push('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT)');
   // Índices para las consultas frecuentes (semana por barbero, clientes, agenda)
   for (const [n, d] of [['i_cuts_b', 'cuts(barber_id,created_at)'], ['i_cuts_c', 'cuts(client_id)'], ['i_sales_b', 'sales(barber_id,created_at)'], ['i_ap', 'appointments(barber_id,starts_at)'], ['i_ap_c', 'appointments(client_id)']])
@@ -155,6 +158,7 @@ const client = async (n, p) => {
   if (!had) await mirror('Clientes', [ts(), n || '', p]);
   return had ? had.id : (await one('SELECT id FROM clients WHERE phone=?', [p])).id;
 };
+const PAYS = ['efectivo', 'nequi', 'daviplata', 'tarjeta', 'transferencia'], pay = x => PAYS.includes(x) ? x : 'efectivo';
 const phone = p => { p = String(p || '').replace(/\D/g, ''); return p ? (p.length == 10 ? '57' + p : p) : null; };
 app.post('/api/cuts', auth, A(async (q, r) => {
   const b = q.body, cat = await catalog(), s = cat.services.find(x => x.id == b.service_id && x.kind == 'corte' && x.active);
@@ -164,7 +168,7 @@ app.post('/api/cuts', auth, A(async (q, r) => {
   if (b.appt_id) { // "Atender": el cliente sale de la cita y la cita queda atendida
     const ap = await one("SELECT a.id,a.client_id,c.name,c.phone FROM appointments a LEFT JOIN clients c ON c.id=a.client_id WHERE a.id=? AND a.status='pendiente' AND (?=1 OR a.barber_id=?)", [b.appt_id, isA(q), q.u.id]);
     if (!ap) return r.status(400).json({ error: 'La cita ya no está pendiente' });
-    const res = await db.batch([{ sql: 'INSERT INTO cuts(barber_id,client_id,service_id,beard,mask,price,appt_id) VALUES(?,?,?,?,?,?,?)', args: [bid, ap.client_id, s.id, b.beard ? 1 : 0, b.mask ? 1 : 0, price, ap.id] },
+    const res = await db.batch([{ sql: 'INSERT INTO cuts(barber_id,client_id,service_id,beard,mask,price,appt_id,pay) VALUES(?,?,?,?,?,?,?,?)', args: [bid, ap.client_id, s.id, b.beard ? 1 : 0, b.mask ? 1 : 0, price, ap.id, pay(b.pay)] },
       { sql: "UPDATE appointments SET status='atendida' WHERE id=?", args: [ap.id] }], 'write');
     const id = Number(res[0].lastInsertRowid);
     mirror('Cortes', [ts(), id, cat.barbers.find(x => x.id == bid)?.name || '', ap.name || '', ap.phone || '', s.name, b.beard ? 'Sí' : 'No', b.mask ? 'Sí' : 'No', price]);
@@ -172,7 +176,7 @@ app.post('/api/cuts', auth, A(async (q, r) => {
   }
   const p = phone(b.phone);
   if (p && !b.consent) return r.status(400).json({ error: 'Falta la autorización del cliente para guardar sus datos' });
-  const ins = { sql: 'INSERT INTO cuts(barber_id,client_id,service_id,beard,mask,price) VALUES(?,(SELECT id FROM clients WHERE phone=?),?,?,?,?)', args: [bid, p, s.id, b.beard ? 1 : 0, b.mask ? 1 : 0, price] };
+  const ins = { sql: 'INSERT INTO cuts(barber_id,client_id,service_id,beard,mask,price,pay) VALUES(?,(SELECT id FROM clients WHERE phone=?),?,?,?,?,?)', args: [bid, p, s.id, b.beard ? 1 : 0, b.mask ? 1 : 0, price, pay(b.pay)] };
   const res = await db.batch(p ? [{ sql: 'SELECT id FROM clients WHERE phone=?', args: [p] },
     { sql: "INSERT INTO clients(name,phone) VALUES(?,?) ON CONFLICT(phone) DO UPDATE SET name=COALESCE(NULLIF(excluded.name,''),name)", args: [b.name || '', p] },
     { sql: 'UPDATE clients SET consent_at=COALESCE(consent_at,?),consent_v=COALESCE(consent_v,?) WHERE phone=?', args: [ts(), POL_V, p] }, ins] : [ins], 'write');
@@ -184,7 +188,7 @@ app.post('/api/cuts', auth, A(async (q, r) => {
 app.post('/api/sales', auth, A(async (q, r) => {
   const b = q.body, cat = await catalog(), p = cat.products.find(x => x.id == b.product_id && x.active), n = Math.max(1, +b.qty || 1);
   if (!p) return r.status(400).json({ error: 'Producto inválido' });
-  const bid = isA(q) ? (+b.barber_id || q.u.id) : q.u.id, i = await db.execute({ sql: 'INSERT INTO sales(barber_id,product_id,qty,unit_price,unit_cost,total) VALUES(?,?,?,?,?,?)', args: [bid, p.id, n, p.price, p.cost || 0, p.price * n] }), id = Number(i.lastInsertRowid);
+  const bid = isA(q) ? (+b.barber_id || q.u.id) : q.u.id, i = await db.execute({ sql: 'INSERT INTO sales(barber_id,product_id,qty,unit_price,unit_cost,total,pay) VALUES(?,?,?,?,?,?,?)', args: [bid, p.id, n, p.price, p.cost || 0, p.price * n, pay(b.pay)] }), id = Number(i.lastInsertRowid);
   mirror('Ventas', [ts(), id, cat.barbers.find(x => x.id == bid)?.name || '', p.name, n, p.price, p.price * n]);
   r.json({ id, total: p.price * n });
 }));
@@ -206,8 +210,8 @@ app.get('/api/day', auth, A(async (q, r) => {
   const d = /^\d{4}-\d\d-\d\d$/.test(q.query.date || '') ? q.query.date : today(), u = isA(q) ? null : q.u.id, p = { f: d + ' 00:00:00', t: d + ' 23:59:59', u };
   const ws = mon(d), wp = { f: ws + ' 00:00:00', t: d + ' 23:59:59', pf: addD(ws, -7) + ' 00:00:00', pt: addD(d, -7) + ' 23:59:59', u };
   const [cuts, sales, appts, wk] = await Promise.all([
-    Q(`SELECT c.id,substr(c.created_at,12,5) t,c.barber_id bid,u.name barber,s.name service,c.beard,c.mask,c.price,cl.name client,c.appt_id FROM cuts c JOIN users u ON u.id=c.barber_id JOIN services s ON s.id=c.service_id LEFT JOIN clients cl ON cl.id=c.client_id WHERE c.created_at BETWEEN :f AND :t AND (:u IS NULL OR c.barber_id=:u) ORDER BY c.id DESC`, p),
-    Q(`SELECT x.id,substr(x.created_at,12,5) t,x.barber_id bid,u.name barber,pr.name product,x.qty,x.total FROM sales x JOIN users u ON u.id=x.barber_id JOIN products pr ON pr.id=x.product_id WHERE x.created_at BETWEEN :f AND :t AND (:u IS NULL OR x.barber_id=:u) ORDER BY x.id DESC`, p),
+    Q(`SELECT c.id,c.pay,substr(c.created_at,12,5) t,c.barber_id bid,u.name barber,s.name service,c.beard,c.mask,c.price,cl.name client,c.appt_id FROM cuts c JOIN users u ON u.id=c.barber_id JOIN services s ON s.id=c.service_id LEFT JOIN clients cl ON cl.id=c.client_id WHERE c.created_at BETWEEN :f AND :t AND (:u IS NULL OR c.barber_id=:u) ORDER BY c.id DESC`, p),
+    Q(`SELECT x.id,x.pay,substr(x.created_at,12,5) t,x.barber_id bid,u.name barber,pr.name product,x.qty,x.total FROM sales x JOIN users u ON u.id=x.barber_id JOIN products pr ON pr.id=x.product_id WHERE x.created_at BETWEEN :f AND :t AND (:u IS NULL OR x.barber_id=:u) ORDER BY x.id DESC`, p),
     Q(`SELECT a.id,a.starts_at,COALESCE(a.dur,30) dur,a.status,a.notes,a.token,a.barber_id bid,u.name barber,c.name client,c.phone,a.svc,a.beard,a.mask FROM appointments a JOIN users u ON u.id=a.barber_id LEFT JOIN clients c ON c.id=a.client_id WHERE substr(a.starts_at,1,10)=? AND a.status!='cancelada' AND (?=1 OR a.barber_id=?) ORDER BY a.starts_at`, [d, isA(q), q.u.id]),
     one(`SELECT (SELECT COALESCE(SUM(price),0) FROM cuts WHERE created_at BETWEEN :f AND :t AND (:u IS NULL OR barber_id=:u))+(SELECT COALESCE(SUM(total),0) FROM sales WHERE created_at BETWEEN :f AND :t AND (:u IS NULL OR barber_id=:u)) cur,
       (SELECT COALESCE(SUM(price),0) FROM cuts WHERE created_at BETWEEN :pf AND :pt AND (:u IS NULL OR barber_id=:u))+(SELECT COALESCE(SUM(total),0) FROM sales WHERE created_at BETWEEN :pf AND :pt AND (:u IS NULL OR barber_id=:u)) prev`, wp)]);
@@ -237,15 +241,23 @@ async function proj(u) {
 }
 app.get('/api/stats', auth, A(async (q, r) => {
   const u = isA(q) ? null : q.u.id, p = { f: q.query.from + ' 00:00:00', t: q.query.to + ' 23:59:59', u }, W = 'created_at BETWEEN :f AND :t';
-  const [per, c, pr] = await Promise.all([
+  const days = Math.max(1, Math.round((Date.parse(q.query.to) - Date.parse(q.query.from)) / 864e5) + 1), pv = { f: addD(q.query.from, -days) + ' 00:00:00', t: addD(q.query.from, -1) + ' 23:59:59', u };
+  const U_ = '(:u IS NULL OR barber_id=:u)', TOT = `(SELECT COALESCE(SUM(price),0) FROM cuts WHERE ${W} AND ${U_})+(SELECT COALESCE(SUM(total),0) FROM sales WHERE ${W} AND ${U_})`;
+  const ext = q.query.lite ? [] : [
+    one(`SELECT ${TOT} rev,(SELECT COUNT(*) FROM cuts WHERE ${W} AND ${U_}) cuts`, pv), // periodo anterior de igual duración
+    Q(`SELECT s.name,COUNT(*) n,SUM(c.price) rev FROM cuts c JOIN services s ON s.id=c.service_id WHERE c.${W} AND (:u IS NULL OR c.barber_id=:u) GROUP BY s.id ORDER BY rev DESC`, p),
+    Q(`SELECT pay,SUM(v) total FROM(SELECT COALESCE(pay,'efectivo') pay,price v FROM cuts WHERE ${W} AND ${U_} UNION ALL SELECT COALESCE(pay,'efectivo'),total FROM sales WHERE ${W} AND ${U_}) GROUP BY pay ORDER BY total DESC`, p),
+    one(`SELECT SUM(status='no_vino') ns,SUM(status IN('atendida','no_vino')) n FROM appointments WHERE starts_at BETWEEN substr(:f,1,10) AND substr(:t,1,10)||'T23:59' AND (:u IS NULL OR barber_id=:u)`, p),
+    Q(`SELECT w,SUM(v) rev FROM(SELECT date(created_at,'weekday 0','-6 days') w,price v FROM cuts WHERE created_at>=:w0 AND ${U_} UNION ALL SELECT date(created_at,'weekday 0','-6 days'),total FROM sales WHERE created_at>=:w0 AND ${U_}) GROUP BY w ORDER BY w`, { u, w0: addD(mon(today()), -49) })];
+  const [per, c, pr, prev, svc, pays, ns, weeks] = await Promise.all([
     Q(`SELECT u.id,u.name,
       (SELECT COUNT(*) FROM cuts WHERE barber_id=u.id AND ${W}) cuts,
       (SELECT COALESCE(SUM(price),0) FROM cuts WHERE barber_id=u.id AND ${W}) cut_rev,
       (SELECT COALESCE(SUM(total),0) FROM sales WHERE barber_id=u.id AND ${W}) sales_rev
       FROM users u WHERE u.role='barbero' AND (:u IS NULL OR u.id=:u)`, p),
     one(`SELECT COUNT(DISTINCT client_id) n FROM cuts WHERE ${W} AND (:u IS NULL OR barber_id=:u)`, p),
-    q.query.lite ? null : proj(u)]);
-  r.json({ per, clients: c.n, proj: pr });
+    q.query.lite ? null : proj(u), ...ext]);
+  r.json({ per, clients: c.n, proj: pr, prev, svc, pays, ns, weeks });
 }));
 
 app.get('/api/clients', auth, adm, A(async (q, r) => r.json(await Q(
@@ -255,21 +267,22 @@ app.get('/api/clients', auth, adm, A(async (q, r) => r.json(await Q(
 const today = () => new Date(Date.now() - 5 * 36e5).toISOString().slice(0, 10);
 const addD = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const mon = d => addD(d, -((new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7));
+const MIN = { slot_min: 5, horizon_days: 1, cancel_min: 0 }; // pisos: intervalo 0 dejaría el cálculo de horas en un ciclo sin fin
 const NUM = { rent_weekly: 200000, commission_pct: 10, split_pct: 60, slot_min: 30, horizon_days: 14, notice_min: 60, max_pending: 2, lunch_min: 60, cancel_min: 120 }, STR = ['biz_name', 'biz_nit', 'biz_email', 'biz_phone', 'biz_addr'];
 let CF = null; // caché de ajustes (10 s)
 const cfgGet = async () => (CF && CF.t > Date.now()) ? CF.v : (CF = { t: Date.now() + 10e3, v: await (async () => {
   const c = Object.fromEntries((await Q('SELECT key,value FROM settings')).map(x => [x.key, x.value]));
-  return { ...Object.fromEntries(Object.entries(NUM).map(([k, d]) => [k, c[k] != null ? +c[k] : d])), ...Object.fromEntries(STR.map(k => [k, c[k] || ''])) };
+  return { ...Object.fromEntries(Object.entries(NUM).map(([k, d]) => { const v = c[k] != null && c[k] !== '' && isFinite(c[k]) ? +c[k] : d; return [k, k in MIN && v < MIN[k] ? d : v]; })), ...Object.fromEntries(STR.map(k => [k, c[k] || ''])) };
 })() }).v;
 app.get('/api/settings', auth, adm, A(async (q, r) => r.json({ ...(await cfgGet()), models: await Q("SELECT id,name,model FROM users WHERE role='barbero' AND active=1") })));
 app.put('/api/settings', auth, adm, A(async (q, r) => {
-  const v = [...Object.keys(NUM).filter(k => q.body[k] != null).map(k => [k, Math.min(k.endsWith('_pct') ? 100 : 1e9, Math.max(0, +q.body[k] || 0))]), ...STR.filter(k => q.body[k] != null).map(k => [k, String(q.body[k]).trim().slice(0, 120)])];
+  const v = [...Object.keys(NUM).filter(k => q.body[k] != null).map(k => [k, Math.min(k.endsWith('_pct') ? 100 : 1e9, Math.max(MIN[k] || 0, +q.body[k] || NUM[k]))]), ...STR.filter(k => q.body[k] != null).map(k => [k, String(q.body[k]).trim().slice(0, 120)])];
   await db.batch([...v.map(([k, x]) => ({ sql: 'INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', args: [k, x] })),
     ...(q.body.models || []).map(m => ({ sql: "UPDATE users SET model=? WHERE id=? AND role='barbero'", args: [m.model == 'split' ? 'split' : 'silla', m.id] }))], 'write'); CF = null; r.json({ ok: 1 });
 }));
 app.get('/api/week', auth, A(async (q, r) => {
   const u = isA(q) ? null : q.u.id, st = mon(/^\d{4}-\d\d-\d\d$/.test(q.query.start || '') ? q.query.start : today()), p = { f: st + ' 00:00:00', t: addD(st, 6) + ' 23:59:59', u }, W = 'created_at BETWEEN :f AND :t';
-  const [rows, cfg, items] = await Promise.all([
+  const [rows, cfg, items, paid] = await Promise.all([
     Q(`SELECT u.id,u.name,u.model,
       (SELECT COUNT(*) FROM cuts WHERE barber_id=u.id AND ${W}) cuts,
       (SELECT COALESCE(SUM(price),0) FROM cuts WHERE barber_id=u.id AND ${W}) cut_rev,
@@ -277,37 +290,66 @@ app.get('/api/week', auth, A(async (q, r) => {
       (SELECT COALESCE(SUM((unit_price-unit_cost)*qty),0) FROM sales WHERE barber_id=u.id AND ${W}) profit
       FROM users u WHERE u.role='barbero' AND u.active=1 AND (:u IS NULL OR u.id=:u)`, p),
     cfgGet(),
-    u ? Q(`SELECT p.name,SUM(s.qty) qty,SUM((s.unit_price-s.unit_cost)*s.qty) profit FROM sales s JOIN products p ON p.id=s.product_id WHERE s.barber_id=:u AND s.created_at BETWEEN :f AND :t GROUP BY p.id`, p) : []]);
+    u ? Q(`SELECT p.name,SUM(s.qty) qty,SUM((s.unit_price-s.unit_cost)*s.qty) profit FROM sales s JOIN products p ON p.id=s.product_id WHERE s.barber_id=:u AND s.created_at BETWEEN :f AND :t GROUP BY p.id`, p) : [],
+    Q('SELECT barber_id,amount,paid_at FROM payouts WHERE week=? AND (? IS NULL OR barber_id=?)', [st, u, u])]);
   r.json({ start: st, rent: cfg.rent_weekly, pct: cfg.commission_pct, split: cfg.split_pct, items, rows: rows.map(x => {
     const commission = Math.round(x.profit * cfg.commission_pct / 100), sp = x.model == 'split', share = sp ? Math.round(x.cut_rev * cfg.split_pct / 100) : 0;
-    return { ...x, commission, share, net: sp ? share + commission : Math.max(0, x.cut_rev + commission - cfg.rent_weekly) }; // porcentaje: sin renta; silla: se resta la renta
+    const pd = paid.find(z => z.barber_id == x.id);
+    return { ...x, commission, share, paid: pd || null, net: sp ? share + commission : Math.max(0, x.cut_rev + commission - cfg.rent_weekly) }; // porcentaje: sin renta; silla: se resta la renta
   }) });
+}));
+
+app.post('/api/payouts', auth, adm, A(async (q, r) => { // marcar la semana de un barbero como pagada (o deshacer)
+  const b = q.body, w = mon(String(b.week || '')); if (!+b.barber_id) return r.status(400).json({ error: 'Falta el barbero' });
+  if (b.undo) await db.execute({ sql: 'DELETE FROM payouts WHERE barber_id=? AND week=?', args: [b.barber_id, w] });
+  else await db.execute({ sql: 'INSERT INTO payouts(barber_id,week,amount,paid_at,by) VALUES(?,?,?,?,?) ON CONFLICT(barber_id,week) DO UPDATE SET amount=excluded.amount,paid_at=excluded.paid_at,by=excluded.by', args: [b.barber_id, w, +b.amount || 0, ts(), q.u.id] });
+  r.json({ ok: 1 });
+}));
+
+// ---- Ausencias y festivos: barber_id NULL = toda la barbería; sin hora = día completo ----
+const offOf = async (bid, date) => Q('SELECT start,"end" AS e FROM timeoff WHERE date=? AND (barber_id IS NULL OR barber_id=?)', [date, bid]);
+app.get('/api/timeoff', auth, A(async (q, r) => r.json(await Q('SELECT t.id,t.barber_id bid,u.name barber,t.date,t.start,t."end" AS "end",t.note FROM timeoff t LEFT JOIN users u ON u.id=t.barber_id WHERE t.date>=? AND (?=1 OR t.barber_id IS NULL OR t.barber_id=?) ORDER BY t.date,t.start', [today(), isA(q), q.u.id]))));
+app.post('/api/timeoff', auth, A(async (q, r) => {
+  const b = q.body, bid = isA(q) ? (+b.barber_id || null) : q.u.id, tm = x => /^\d\d:\d\d$/.test(x || '') ? x : null, st = tm(b.start), en = tm(b.end);
+  if (!/^\d{4}-\d\d-\d\d$/.test(b.date || '') || b.date < today()) return r.status(400).json({ error: 'Elige un día de hoy en adelante' });
+  if ((st || en) && !(st && en && st < en)) return r.status(400).json({ error: 'Revisa las horas: desde debe ser antes de hasta' });
+  if (!st && await one('SELECT 1 x FROM timeoff WHERE date=? AND start IS NULL AND barber_id IS ?', [b.date, bid])) return r.json({ ok: 1, pend: 0 });
+  await db.execute({ sql: 'INSERT INTO timeoff(barber_id,date,start,"end",note,by) VALUES(?,?,?,?,?,?)', args: [bid, b.date, st, en, String(b.note || '').trim().slice(0, 60), q.u.id] });
+  const pend = await one(`SELECT COUNT(*) n FROM appointments WHERE status='pendiente' AND substr(starts_at,1,10)=? AND (? IS NULL OR barber_id=?)${st ? " AND substr(starts_at,12,5)<? AND time(starts_at,'+'||COALESCE(dur,30)||' minutes')>?" : ''}`, [b.date, bid, bid, ...(st ? [en, st] : [])]);
+  r.json({ ok: 1, pend: pend.n }); // citas que ya estaban en ese tiempo: hay que avisarles
+}));
+app.delete('/api/timeoff/:id', auth, A(async (q, r) => {
+  const i = await db.execute({ sql: 'DELETE FROM timeoff WHERE id=? AND (?=1 OR barber_id=?)', args: [q.params.id, isA(q), q.u.id] });
+  r.json({ ok: i.rowsAffected });
 }));
 
 // ---- Reservas públicas (reglas editables en Ajustes) ----
 const POL_V = 1; // versión de la política de privacidad aceptada
-const hm = t => +t.slice(0, 2) * 60 + +t.slice(3, 5), fm = n => String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
+const hm = t => { const [h, m] = String(t || '').split(':'); return +h * 60 + (+m || 0); }, fm = n => String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
 const ex2 = (c, n, d) => c.services.find(x => x.kind == 'extra' && x.name == n)?.duration || d;
 const svcDur = (c, s, b, m) => (s.duration || 30) + (b ? ex2(c, 'Barba', 15) : 0) + (m ? ex2(c, 'Mascarilla', 10) : 0);
 const inRange = (d, g) => /^\d{4}-\d\d-\d\d$/.test(d || '') && d >= today() && d <= addD(today(), g.horizon_days);
 const minsTo = st => (Date.parse(st + ':00Z') - (Date.now() - 5 * 36e5)) / 6e4;
 async function freeSlots(b, date, d, g, skip = 0) { // b = {id, lunch}; skip = cita que se está moviendo
   const wd = new Date(date + 'T00:00:00Z').getUTCDay();
-  const [av, ap] = await Promise.all([Q('SELECT start,"end" AS e FROM availability WHERE barber_id=? AND weekday=?', [b.id, wd]),
+  const [av, off, ap] = await Promise.all([Q('SELECT start,"end" AS e FROM availability WHERE barber_id=? AND weekday=?', [b.id, wd]), offOf(b.id, date),
     Q("SELECT starts_at,COALESCE(dur,30) dur FROM appointments WHERE barber_id=? AND status='pendiente' AND substr(starts_at,1,10)=? AND id!=?", [b.id, date, skip])]);
+  if (off.some(o => !o.start)) return []; // día bloqueado completo
   const busy = ap.map(a => { const t = hm(a.starts_at.slice(11, 16)); return [t, t + a.dur]; }), n = new Date(Date.now() - 5 * 36e5), out = [];
+  for (const o of off) busy.push([hm(o.start), hm(o.e)]);
   if (b.lunch) busy.push([hm(b.lunch), hm(b.lunch) + g.lunch_min]); // almuerzo bloqueado todos los días
   const min = date == today() ? n.getUTCHours() * 60 + n.getUTCMinutes() + g.notice_min : -1;
-  for (const w of av) for (let t = hm(w.start); t + d <= hm(w.e); t += g.slot_min) if (t >= min && !busy.some(([a, e]) => t < e && t + d > a)) out.push(t);
+  const step = Math.max(5, g.slot_min || 30); // nunca 0: evita un ciclo sin fin
+  for (const w of av) for (let t = hm(w.start); t + d <= hm(w.e) && t < 1440; t += step) if (t >= min && !busy.some(([a, e]) => t < e && t + d > a)) out.push(t);
   return out;
 }
 app.get('/api/public/info', A(async (q, r) => {
-  const [c, g, av] = await Promise.all([catalog(), cfgGet(), Q('SELECT DISTINCT barber_id b,weekday w FROM availability')]);
+  const [c, g, av, off] = await Promise.all([catalog(), cfgGet(), Q('SELECT DISTINCT barber_id b,weekday w FROM availability'), Q('SELECT DISTINCT COALESCE(barber_id,0) b,date d FROM timeoff WHERE start IS NULL AND date>=?', [today()])]);
   const open = {}; for (const x of av) (open[x.b] = open[x.b] || []).push(x.w); // días que trabaja cada barbero
   // información pública: la CDN de Vercel la sirve en caché sin despertar la función
   r.set('Cache-Control', 'public, max-age=0, s-maxage=30, stale-while-revalidate=300').json({ services: c.services.filter(x => x.kind == 'corte' && x.active).map(({ id, name, price, duration }) => ({ id, name, price, dur: duration || 30 })),
     extras: Object.fromEntries(c.services.filter(x => x.kind == 'extra').map(x => [x.name, x.price])), xdur: Object.fromEntries(c.services.filter(x => x.kind == 'extra').map(x => [x.name, x.duration || 0])),
-    barbers: c.barbers.map(({ id, name }) => ({ id, name, open: open[id] || [] })), cancel: g.cancel_min,
+    barbers: c.barbers.map(({ id, name }) => ({ id, name, open: open[id] || [] })), off, cancel: g.cancel_min,
     days: g.horizon_days, wa: process.env.SHOP_WHATSAPP || '', biz: { name: g.biz_name, nit: g.biz_nit, email: g.biz_email, phone: g.biz_phone, addr: g.biz_addr } });
 }));
 app.get('/api/public/slots', A(async (q, r) => {
@@ -388,23 +430,27 @@ app.delete('/api/appointments/:id', auth, A(async (q, r) => {
 app.get('/api/availability', auth, A(async (q, r) => r.json(await Q('SELECT id,barber_id,weekday,start,"end" AS "end" FROM availability WHERE ?=1 OR barber_id=?', [isA(q), q.u.id]))));
 app.put('/api/availability', auth, adm, A(async (q, r) => {
   await db.batch([{ sql: 'DELETE FROM availability WHERE barber_id=?', args: [q.body.barber_id] },
-    ...q.body.rows.map(x => ({ sql: 'INSERT INTO availability(barber_id,weekday,start,"end") VALUES(?,?,?,?)', args: [q.body.barber_id, x.weekday, x.start, x.end] }))], 'write');
+    ...q.body.rows.filter(x => /^\d\d:\d\d$/.test(x.start) && /^\d\d:\d\d$/.test(x.end) && x.start < x.end).map(x => ({ sql: 'INSERT INTO availability(barber_id,weekday,start,"end") VALUES(?,?,?,?)', args: [q.body.barber_id, x.weekday, x.start, x.end] }))], 'write');
   r.json({ ok: 1 });
 }));
 
 // ---- Usuarios (crear / actualizar / restablecer clave / desactivar) ----
 app.post('/api/users', auth, adm, A(async (q, r) => {
-  const b = q.body, un = String(b.username || '').trim().toLowerCase(); if (!un || !b.name) return r.status(400).json({ error: 'Falta nombre o usuario' });
-  const e = await one('SELECT id FROM users WHERE username=?', [un]);
-  if (e) await db.execute({ sql: 'UPDATE users SET name=?,role=?,active=?' + (b.password ? ',pass=?,must_change=1' : '') + ' WHERE id=?', args: [b.name, b.role, b.active ? 1 : 0, ...(b.password ? [hash(b.password)] : []), e.id] });
-  else await db.execute({ sql: 'INSERT INTO users(name,username,pass,role,must_change) VALUES(?,?,?,?,1)', args: [b.name, un, hash(b.password || DEF_PASS), b.role] });
+  const b = q.body, un = String(b.username || '').trim().toLowerCase(), nm = String(b.name || '').trim(), role = b.role == 'admin' ? 'admin' : 'barbero';
+  if (!un || !nm) return r.status(400).json({ error: 'Falta nombre o usuario' });
+  if (!/^[a-z0-9._-]{3,30}$/.test(un)) return r.status(400).json({ error: 'El usuario debe tener de 3 a 30 letras o números, sin espacios ni tildes' });
+  const e = await one('SELECT id FROM users WHERE username=?', [un]), id = +b.id || null;
+  if (e && e.id != id) return r.status(409).json({ error: 'Ese usuario ya existe. Elige otro.' });
+  if (id == q.u.id && (!b.active || role != 'admin')) return r.status(400).json({ error: 'No puedes desactivarte ni quitarte el rol de administrador' });
+  if (id) await db.execute({ sql: 'UPDATE users SET name=?,username=?,role=?,active=?' + (b.password ? ',pass=?,must_change=1' : '') + ' WHERE id=?', args: [nm, un, role, b.active ? 1 : 0, ...(b.password ? [hash(b.password)] : []), id] });
+  else await db.execute({ sql: 'INSERT INTO users(name,username,pass,role,must_change) VALUES(?,?,?,?,1)', args: [nm, un, hash(b.password || DEF_PASS), role] });
   CAT = null; UC.clear(); r.json({ ok: 1 });
 }));
 
 // ---- Exportación CSV (sesión admin, o ?key=EXPORT_KEY para Google Sheets IMPORTDATA) ----
 const EX = {
-  cuts: `SELECT c.id,c.created_at fecha,u.name barbero,cl.name cliente,cl.phone telefono,s.name servicio,c.beard barba,c.mask mascarilla,c.price precio FROM cuts c JOIN users u ON u.id=c.barber_id JOIN services s ON s.id=c.service_id LEFT JOIN clients cl ON cl.id=c.client_id ORDER BY c.id`,
-  sales: `SELECT s.id,s.created_at fecha,u.name barbero,p.name producto,s.qty cantidad,s.unit_price precio,s.total FROM sales s JOIN users u ON u.id=s.barber_id JOIN products p ON p.id=s.product_id ORDER BY s.id`,
+  cuts: `SELECT c.id,c.created_at fecha,u.name barbero,cl.name cliente,cl.phone telefono,s.name servicio,c.beard barba,c.mask mascarilla,c.price precio,c.pay pago FROM cuts c JOIN users u ON u.id=c.barber_id JOIN services s ON s.id=c.service_id LEFT JOIN clients cl ON cl.id=c.client_id ORDER BY c.id`,
+  sales: `SELECT s.id,s.created_at fecha,u.name barbero,p.name producto,s.qty cantidad,s.unit_price precio,s.total,s.pay pago FROM sales s JOIN users u ON u.id=s.barber_id JOIN products p ON p.id=s.product_id ORDER BY s.id`,
   clients: `SELECT c.name nombre,c.phone telefono,c.cycle_days ciclo_dias,c.consent_at autorizacion,(SELECT COUNT(*) FROM cuts WHERE client_id=c.id) cortes,(SELECT MAX(created_at) FROM cuts WHERE client_id=c.id) ultimo_corte,date((SELECT MAX(created_at) FROM cuts WHERE client_id=c.id),'+'||c.cycle_days||' days') proximo_corte FROM clients c`,
   resumen: `SELECT substr(c.created_at,1,7) mes,u.name barbero,COUNT(*) cortes,SUM(c.price) ingresos_cortes,(SELECT COALESCE(SUM(total),0) FROM sales s WHERE s.barber_id=u.id AND substr(s.created_at,1,7)=substr(c.created_at,1,7)) ventas FROM cuts c JOIN users u ON u.id=c.barber_id GROUP BY mes,u.id`
 };
