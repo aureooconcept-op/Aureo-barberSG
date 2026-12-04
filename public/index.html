@@ -129,6 +129,14 @@ body.pub{background:radial-gradient(640px 320px at 100% -6%,rgba(31,163,122,.2),
 .sheet{width:100%;max-width:560px;max-height:86vh;overflow:auto;background:var(--sf);border:1px solid var(--l);border-bottom:0;border-radius:22px 22px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom))}.sheet .acts{margin:12px 0}.sheet .acts button{margin:0}
 .danger{margin-top:22px;padding-top:12px;border-top:1px solid var(--l)}.danger .ghost{color:#e88d7f;width:auto;padding-left:0}
 input[type=search]{margin-bottom:12px}
+.pay{margin:4px 0 6px}.pay>small{display:block;margin-bottom:6px}.pay .chips{margin-bottom:6px}.pay .chipb{padding:7px 14px;font-size:14px}
+.okc{color:var(--m)}.bad{color:#e88d7f}.dn{color:#e88d7f}.cuad{align-items:flex-end;margin-top:12px}.cuad .v{flex:0 0 auto;text-align:right;padding-bottom:10px}.cuad .v b,.cuad .v small{display:block}.cuad .v b{font-size:20px}
+.rowi .v .sm{margin-top:4px}
+.cols{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;align-items:end;height:170px;margin-bottom:8px}.cols>div{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;gap:4px}
+.cols i{display:block;width:100%;max-width:34px;border-radius:6px 6px 2px 2px;background:var(--j3)}.cols i.cur{background:var(--m)}.cols b{font-size:11px;font-weight:600;white-space:nowrap}.cols small{font-size:11px;white-space:nowrap}
+.kpi>div>span:last-child{margin-top:2px}.two{display:grid;gap:0 14px}@media(min-width:700px){.two{grid-template-columns:1fr 1fr}}
+.pt.sm2{margin:0 0 8px;align-items:center}.pt.sm2 h3{margin:0}
+@media(min-width:640px){.kpi.r5 .k-main{grid-row:span 2}}
 </style></head><body>
 <div id="toast"></div><header hidden><div class="w" role="img" aria-label="ÁUREO"><i class="a">A</i>UREO</div><button class="who" id="who" onclick="acct()" aria-label="Mi cuenta"></button></header><div id="v"></div><nav id="nav"></nav>
 <script>
@@ -150,6 +158,8 @@ function login(){bk=null;hd();V(`<div class="splash">${LOGO}<div class="sub">EST
 
 // ---------- Estructura del panel ----------
 let PW0='',DY=null,REF=null,TI=0;
+const PAY=[['efectivo','Efectivo'],['nequi','Nequi'],['daviplata','Daviplata'],['tarjeta','Tarjeta'],['transferencia','Transferencia']],payL=k=>(PAY.find(x=>x[0]==k)||PAY[0])[1],
+ payChips=k=>`<div class="pay" role="group" aria-label="Método de pago"><small>Pago</small><div class="chips">${PAY.map(([v,n])=>`<button class="chipb" data-${k}="${v}" aria-pressed="${st[k]==v}" onclick="st.${k}='${v}';pressed('data-${k}','${v}')">${n}</button>`).join('')}</div></div>`;
 const isA=()=>U.role=='admin',
  pt=(h,s,r)=>`<div class="pt"><div><h1>${h}</h1>${s?`<small>${s}</small>`:''}</div>${r||''}</div>`,
  skel='<div class="sk"></div><div class="sk"></div>',
@@ -198,33 +208,40 @@ async function inicio(){V(skel);const d=DY=await api('day'),cr=sum(d.cuts,'price
  <div><small>Citas por atender</small><b>${pend.length}</b><span>${done} atendida${done==1?'':'s'}</span></div>
  <div><small>Esta semana</small><b>${$m(d.wk.cur)}</b><span class="${dl>0?'up':''}">${dl==null?'Sin datos de la semana pasada':(dl>=0?'▲ ':'▼ ')+Math.abs(dl)+'% vs. semana pasada'}</span></div></div>
  ${isA()?`<section class="card"><h3>Por barbero, hoy</h3>${per.map(x=>`<div class="bar-r"><span>${esc(x.n)}</span><div class="bar"><i style="width:${x.r/mx*100}%"></i></div><b>${$m(x.r)}</b><small>${x.c} ${x.c==1?'corte':'cortes'}</small></div>`).join('')}</section>`:''}
+ ${isA()?cajaCard(d):''}
  <section><h2 class="h2">Citas de hoy</h2>${d.appts.length?d.appts.map(a=>apRow(a,1)).join(''):`<div class="empty"><b>No hay citas para hoy</b><small>Los clientes sin cita se registran en Registrar.</small></div>`}</section>`)}
+
+// Caja del día: lo cobrado por método y cuadre del efectivo (el conteo no se guarda)
+function cajaCard(d){const t={};[...d.cuts.map(x=>[x.pay,x.price]),...d.sales.map(x=>[x.pay,x.total])].forEach(([k,v])=>t[k||'efectivo']=(t[k||'efectivo']||0)+v);
+ const ef=t.efectivo||0;return`<section class="card"><h3>Caja de hoy</h3>${PAY.filter(([k])=>t[k]).map(([k,n])=>`<div class="rowi"><div><b>${n}</b></div><b class="v">${$m(t[k])}</b></div>`).join('')||'<small>Sin cobros todavía.</small>'}
+ ${ef?`<div class="row cuad"><label class="f">Efectivo contado en caja<input id="ecnt" type="number" inputmode="numeric" placeholder="${ef}" oninput="cuadre(${ef})"></label><div id="cdif" class="v"><small>Esperado</small><b>${$m(ef)}</b></div></div>`:''}</section>`}
+function cuadre(ef){const v=$('#ecnt').value,d=+v-ef;$('#cdif').innerHTML=v===''?`<small>Esperado</small><b>${$m(ef)}</b>`:d==0?'<small>Cuadra</small><b class="okc">✓ Exacto</b>':`<small>${d>0?'Sobra':'Falta'}</small><b class="${d>0?'okc':'bad'}">${$m(Math.abs(d))}</b>`}
 
 // ---------- Registrar ----------
 const cortes=()=>C.services.filter(s=>s.kind=='corte'&&s.active),exD=n=>C.services.find(s=>s.name==n&&s.kind=='extra')?.duration||0;
 function reg(a){const cs=cortes(),pr=C.products.filter(p=>p.active),ad=isA();
- st={s:a?.svc&&cs.some(x=>x.id==a.svc)?a.svc:cs[0]?.id,b:a?.beard?1:0,m:a?.mask?1:0,bid:a?.bid||(ad?C.barbers[0]?.id:U.id),appt:a?.id||null,p:pr[0]?.id,q:1};
+ st={s:a?.svc&&cs.some(x=>x.id==a.svc)?a.svc:cs[0]?.id,b:a?.beard?1:0,m:a?.mask?1:0,bid:a?.bid||(ad?C.barbers[0]?.id:U.id),appt:a?.id||null,p:pr[0]?.id,q:1,pay:'efectivo',pay2:'efectivo'};
  V(pt('Registrar',ad?'':'Como '+esc(U.name))+
  (a?`<div class="banner"><div><small>Atendiendo cita de las ${h12(a.starts_at.slice(11,16))}</small><b>${esc(a.client||'Sin nombre')}</b></div><button class="sm ghost" onclick="go(1)">Quitar</button></div>`:'')+
  `<div class="card">${ad?`<h3>Barbero</h3><div class="chips">${C.barbers.map(b=>`<button class="chipb" data-cb="${b.id}" aria-pressed="${st.bid==b.id}" onclick="st.bid=${b.id};pressed('data-cb',${b.id})"><span class="av xs">${ini(b.name)}</span>${esc(b.name)}</button>`).join('')}</div>`:''}
  <h3>Servicio</h3><div class="list cmp">${cs.map(s=>`<button class="opt" data-rs="${s.id}" aria-pressed="${st.s==s.id}" onclick="st.s=${s.id};pressed('data-rs',${s.id});updT()"><span class="rd"></span><span class="nm"><b>${esc(s.name)}</b><small>${s.duration||30} min</small></span><span class="pr">${$m(s.price)}</span></button>`).join('')}
  ${[['b','Barba'],['m','Mascarilla']].map(([k,n])=>`<button class="opt" data-rx="${k}" aria-pressed="${!!st[k]}" onclick="st.${k}^=1;this.setAttribute('aria-pressed',!!st.${k});updT()"><span class="bx"></span><span class="nm"><b>+ ${n}</b><small>${exD(n)} min</small></span><span class="pr">+${$m(ex(n))}</span></button>`).join('')}</div>
  ${a?'':`<h3>Cliente <small>(opcional)</small></h3><div class="row"><input id="cn" placeholder="Nombre" aria-label="Nombre del cliente"><input id="cp" placeholder="Celular" inputmode="tel" aria-label="Celular del cliente"></div><label class="ck"><input id="cc" type="checkbox"><span>El cliente autoriza el uso de sus datos (<a href="#privacidad" target="_blank">política</a>)</span></label>`}
- <div class="tot"><span>Total</span><b id="tot"></b></div><button class="go" id="bc" onclick="T(saveCut)">${a?'Guardar y marcar atendida':'Guardar corte'}</button></div>
+ ${payChips('pay')}<div class="tot"><span>Total</span><b id="tot"></b></div><button class="go" id="bc" onclick="T(saveCut)">${a?'Guardar y marcar atendida':'Guardar corte'}</button></div>
  ${pr.length&&!a?`<div class="card"><h3>Venta de producto</h3><div class="list cmp">${pr.map(p=>`<button class="opt" data-rp="${p.id}" aria-pressed="${st.p==p.id}" onclick="st.p=${p.id};pressed('data-rp',${p.id});updS()"><span class="rd"></span><span class="nm"><b>${esc(p.name)}</b></span><span class="pr">${$m(p.price)}</span></button>`).join('')}</div>
- <div class="tot"><div class="step"><button onclick="st.q=Math.max(1,st.q-1);updS()" aria-label="Menos">−</button><b id="sq"></b><button onclick="st.q++;updS()" aria-label="Más">+</button></div><b id="st2"></b></div><button class="go" id="bs" onclick="T(saveSale)">Guardar venta</button></div>`:''}
+ <div class="tot"><div class="step"><button onclick="st.q=Math.max(1,st.q-1);updS()" aria-label="Menos">−</button><b id="sq"></b><button onclick="st.q++;updS()" aria-label="Más">+</button></div><b id="st2"></b></div>${payChips('pay2')}<button class="go" id="bs" onclick="T(saveSale)">Guardar venta</button></div>`:''}
  <section id="hoy"></section>`);updT();if(!a){updS();T(loadHoy)}}
 function updT(){$('#tot').textContent=$m((C.services.find(s=>s.id==st.s)?.price||0)+st.b*ex('Barba')+st.m*ex('Mascarilla'))}
 function updS(){const p=C.products.find(x=>x.id==st.p);if(!$('#sq'))return;$('#sq').textContent=st.q;$('#st2').textContent=$m((p?.price||0)*st.q)}
 async function busy(id,f){const b=$(id),t=b.textContent;b.disabled=true;b.textContent='Guardando…';try{await f()}finally{if(document.body.contains(b)){b.disabled=false;b.textContent=t}}}
 async function saveCut(){const s=C.services.find(x=>x.id==st.s);if(!s)throw Error('Elige un servicio');
- const body={barber_id:st.bid,service_id:st.s,beard:st.b,mask:st.m,appt_id:st.appt,name:$('#cn')?.value||'',phone:$('#cp')?.value||'',consent:!!$('#cc')?.checked};
+ const body={barber_id:st.bid,service_id:st.s,beard:st.b,mask:st.m,appt_id:st.appt,pay:st.pay,name:$('#cn')?.value||'',phone:$('#cp')?.value||'',consent:!!$('#cc')?.checked};
  if(body.phone.trim()&&!body.consent)throw Error('Marca la autorización del cliente para guardar su celular');
  await busy('#bc',async()=>{const r=await api('cuts','POST',body);toast('Corte guardado · '+$m(r.price));
-  if(st.appt)return go(0);st.b=st.m=0;document.querySelectorAll('[data-rx]').forEach(e=>e.setAttribute('aria-pressed','false'));$('#cn').value=$('#cp').value='';$('#cc').checked=false;updT();await loadHoy()})}
-async function saveSale(){await busy('#bs',async()=>{const r=await api('sales','POST',{barber_id:st.bid,product_id:st.p,qty:st.q});toast('Venta guardada · '+$m(r.total));st.q=1;updS();await loadHoy()})}
+  if(st.appt)return go(0);st.b=st.m=0;st.pay='efectivo';pressed('data-pay','efectivo');document.querySelectorAll('[data-rx]').forEach(e=>e.setAttribute('aria-pressed','false'));$('#cn').value=$('#cp').value='';$('#cc').checked=false;updT();await loadHoy()})}
+async function saveSale(){await busy('#bs',async()=>{const r=await api('sales','POST',{barber_id:st.bid,product_id:st.p,qty:st.q,pay:st.pay2});toast('Venta guardada · '+$m(r.total));st.q=1;st.pay2='efectivo';pressed('data-pay2','efectivo');updS();await loadHoy()})}
 async function loadHoy(){const d=DY=await api('day'),L=[...d.cuts.map(x=>({...x,k:'cuts',w:x.service+(x.beard?' + barba':'')+(x.mask?' + mascarilla':''),v:x.price,c:x.client})),...d.sales.map(x=>({...x,k:'sales',w:x.product+(x.qty>1?' ×'+x.qty:''),v:x.total}))].sort((a,b)=>b.t.localeCompare(a.t)||b.id-a.id);
- if(!$('#hoy'))return;$('#hoy').innerHTML=`<h2 class="h2">Registrado hoy <span>${$m(sum(L,'v'))}</span></h2>${L.map(x=>`<div class="rowi"><span class="tm">${h12(x.t)}</span><div><b>${esc(x.w)}</b><small>${[x.c,isA()?x.barber:''].filter(Boolean).map(esc).join(' · ')||(x.k=='sales'?'Producto':'Sin cliente')}</small></div><b class="v">${$m(x.v)}</b><button class="sm ghost" onclick="T(()=>undo('${x.k}',${x.id},'${esc(x.w).replace(/'/g,'')}',${x.v}))">Deshacer</button></div>`).join('')||'<div class="empty"><small>Todavía no hay registros hoy.</small></div>'}`}
+ if(!$('#hoy'))return;$('#hoy').innerHTML=`<h2 class="h2">Registrado hoy <span>${$m(sum(L,'v'))}</span></h2>${L.map(x=>`<div class="rowi"><span class="tm">${h12(x.t)}</span><div><b>${esc(x.w)}</b><small>${[x.c,isA()?x.barber:'',payL(x.pay)].filter(Boolean).map(esc).join(' · ')}</small></div><b class="v">${$m(x.v)}</b><button class="sm ghost" onclick="T(()=>undo('${x.k}',${x.id},'${esc(x.w).replace(/'/g,'')}',${x.v}))">Deshacer</button></div>`).join('')||'<div class="empty"><small>Todavía no hay registros hoy.</small></div>'}`}
 async function undo(k,id,w,v){if(!confirm(`¿Deshacer ${k=='cuts'?'el corte':'la venta'} "${w}" de ${$m(v)}?`))return;await api(k+'/'+id,'DELETE');toast('Registro deshecho');await loadHoy()}
 
 // ---------- Reportes / Mis números ----------
@@ -237,11 +254,18 @@ async function resumen(){const t=today();WK=mon(t);
 async function rango(k){RP=k;pressed('data-rp2',k);const t=today(),m1=t.slice(0,8)+'01',pm=addD(m1,-1);
  const [f,to]={hoy:[t,t],sem:[mon(t),t],mes:[m1,t],ant:[pm.slice(0,8)+'01',pm],otro:[$('#f').value||m1,$('#t').value||t]}[k];
  $('#rg').hidden=k!='otro';$('#f').value=f;$('#t').value=to;await load()}
+const dlt=(c,p)=>p?`<span class="${c>=p?'up':'dn'}">${c>=p?'▲':'▼'} ${Math.abs(Math.round((c-p)/p*100))}% vs. periodo anterior</span>`:'<span>Sin datos del periodo anterior</span>',
+ hbars=(L,lab,val,fmt)=>{const mx=Math.max(1,...L.map(val));return L.map(x=>`<div class="bar-r"><span>${lab(x)}</span><div class="bar"><i style="width:${val(x)/mx*100}%"></i></div><b>${fmt(x)}</b></div>`).join('')};
 async function load(){const s=await api(`stats?from=${$('#f').value}&to=${$('#t').value}`),S=k=>s.per.reduce((a,x)=>a+x[k],0),tc=S('cut_rev'),ts=S('sales_rev'),n=S('cuts');
- $('#r').innerHTML=`<div class="kpi"><div class="k-main"><small>Total</small><b>${$m(tc+ts)}</b><span>${$m(tc)} en cortes · ${$m(ts)} en productos</span></div>
- <div><small>Cortes</small><b>${n}</b><span>Ticket promedio ${$m(n?tc/n:0)}</span></div><div><small>Clientes registrados</small><b>${s.clients}</b><span>con nombre o celular</span></div></div>
+ const nsr=s.ns?.n?Math.round(s.ns.ns/s.ns.n*100):null,wk=s.weeks||[],wmx=Math.max(1,...wk.map(x=>x.rev));
+ $('#r').innerHTML=`<div class="kpi r5"><div class="k-main"><small>Total</small><b>${$m(tc+ts)}</b><span>${$m(tc)} en cortes · ${$m(ts)} en productos</span>${dlt(tc+ts,s.prev?.rev)}</div>
+ <div><small>Cortes</small><b>${n}</b>${dlt(n,s.prev?.cuts)}</div><div><small>Ticket promedio</small><b>${$m(n?tc/n:0)}</b><span>por corte</span></div>
+ <div><small>Clientes registrados</small><b>${s.clients}</b><span>con nombre o celular</span></div><div><small>Inasistencias</small><b>${nsr==null?'—':nsr+'%'}</b><span>${s.ns?.n?`${s.ns.ns||0} de ${s.ns.n} citas`:'Sin citas cerradas'}</span></div></div>
+ ${wk.length?`<section class="card"><h3>Ventas por semana</h3><div class="cols">${wk.map(x=>`<div><b>${x.rev>=1e6?(x.rev/1e6).toFixed(1).replace('.',',')+' M':Math.round(x.rev/1e3)+' k'}</b><i style="height:${Math.max(3,x.rev/wmx*100)}%" class="${x.w==mon(today())?'cur':''}"></i><small>${dm(x.w)}</small></div>`).join('')}</div><small>Últimas 8 semanas, de lunes a domingo. La barra clara es la semana en curso.</small></section>`:''}
  ${isA()?`<section class="card"><h3>Por barbero</h3>${s.per.sort((a,b)=>b.cut_rev+b.sales_rev-a.cut_rev-a.sales_rev).map(x=>`<div class="rowi"><span class="av">${ini(x.name)}</span><div><b>${esc(x.name)}</b><small>${x.cuts} cortes · ${$m(x.cut_rev)} cortes · ${$m(x.sales_rev)} productos</small></div><b class="v">${$m(x.cut_rev+x.sales_rev)}</b></div>`).join('')}</section>`:''}
- <section class="card"><h3>Proyección mensual</h3><div class="k">${s.proj.p.map(p=>`<div><span>En ${p.k} ${p.k>1?'meses':'mes'}</span><b>${$m(p.rev)}</b><span>${p.cuts} cortes/mes</span></div>`).join('')}</div><small>Basada en ${s.proj.meses} ${s.proj.meses==1?'mes cerrado':'meses cerrados'}${s.proj.meses<3?'; con poco historial es solo orientativa':''}.</small></section>`}
+ <div class="two">${s.svc?.length?`<section class="card"><h3>Por servicio</h3>${hbars(s.svc,x=>esc(x.name),x=>x.rev,x=>`${$m(x.rev)} <small>· ${x.n}</small>`)}</section>`:''}
+ ${s.pays?.length?`<section class="card"><h3>Métodos de pago</h3>${hbars(s.pays,x=>payL(x.pay),x=>x.total,x=>$m(x.total))}</section>`:''}</div>
+ ${s.proj.meses>=3?`<section class="card"><h3>Proyección mensual</h3><div class="k">${s.proj.p.map(p=>`<div><span>En ${p.k} ${p.k>1?'meses':'mes'}</span><b>${$m(p.rev)}</b><span>${p.cuts} cortes/mes</span></div>`).join('')}</div><small>Basada en ${s.proj.meses} meses cerrados.</small></section>`:`<small class="note">La proyección mensual aparece cuando haya 3 meses cerrados de historial (hoy: ${s.proj.meses}).</small>`}`}
 
 // ---------- Semana: renta y comisión ----------
 let WK,PCT=10;
@@ -251,13 +275,16 @@ const addD=(d,n)=>{const x=new Date(d+'T00:00:00Z');x.setUTCDate(x.getUTCDate()+
 async function week(){const w=await api('week?start='+WK),a=isA(),x=w.rows[0]||{cuts:0,cut_rev:0,units:0,commission:0,net:0,share:0,model:'silla'},sp=w.split+'/'+(100-w.split);
  let body;
  if(a){const tot=w.rows.reduce((s,r)=>s+(r.model=='split'?r.cut_rev-r.share:Math.min(r.cut_rev+r.commission,w.rent)),0);
-  body=`<section class="card"><h3>Pago semanal por barbero</h3>${w.rows.map(r=>`<div class="rowi"><span class="av">${ini(r.name)}</span><div><b>${esc(r.name)} <i class="chip">${r.model=='split'?sp:'Silla'}</i></b><small>Cortes ${$m(r.cut_rev)} · comisión ${$m(r.commission)}</small></div><div class="v"><b>${$m(r.net)}</b><small>a pagarle</small></div></div>`).join('')}
+  body=`<section class="card"><h3>Pago semanal por barbero</h3>${w.rows.map(r=>`<div class="rowi"><span class="av">${ini(r.name)}</span><div><b>${esc(r.name)} <i class="chip">${r.model=='split'?sp:'Silla'}</i></b><small>Cortes ${$m(r.cut_rev)} · comisión ${$m(r.commission)}</small><div class="ap-a">${r.paid?`<span class="chip ok">✓ Pagado el ${dm(r.paid.paid_at.slice(0,10))}</span><button class="sm ghost" onclick="T(()=>payout(${r.id},0,1))">Deshacer</button>`:`<button class="sm go" onclick="T(()=>payout(${r.id},${r.net},0))">Marcar pagado</button>`}</div></div><div class="v"><b>${$m(r.net)}</b><small>a pagarle</small></div></div>`).join('')}
   <small>Para la barbería esta semana: ${$m(tot)} (renta de silla cubierta y parte de los cortes en modelo ${sp}). Silla: ${$m(w.rent)} por semana.</small></section>`}
  else{const sl=x.model!='split',g=x.cut_rev+x.commission,pc=Math.min(100,Math.round(g/w.rent*100));
-  body=`<div class="hero"><span class="pill">A recibir esta semana</span><div class="big">${$m(x.net)}</div><small>${!sl?'Modelo '+sp+': sin renta de silla':g>=w.rent?'Ya con la renta de la silla descontada':'Llevas '+$m(g)+' de '+$m(w.rent)+' de la renta'}</small>${sl?`<div class="bar"><i style="width:${pc}%"></i></div>`:''}</div>
+  body=`<div class="hero"><span class="pill">${x.paid?'✓ Pagado el '+dm(x.paid.paid_at.slice(0,10)):'A recibir esta semana'}</span><div class="big">${$m(x.net)}</div><small>${!sl?'Modelo '+sp+': sin renta de silla':g>=w.rent?'Ya con la renta de la silla descontada':'Llevas '+$m(g)+' de '+$m(w.rent)+' de la renta'}</small>${sl?`<div class="bar"><i style="width:${pc}%"></i></div>`:''}</div>
   <section class="card"><h3>Cómo se calcula</h3><table><tr><td>Cortes (${x.cuts})<td>${$m(x.cut_rev)}${sl?'':`<tr><td>Tu ${w.split}% de los cortes<td>${$m(x.share)}`}<tr><td>Comisión de productos (${w.pct}%)<td>+ ${$m(x.commission)}${sl?`<tr><td>Renta de silla<td>− ${$m(w.rent)}`:''}<tr><td><b>A recibir</b><td><b class="gold">${$m(x.net)}</b></table></section>
   <section class="card"><h3>Productos vendidos · ${x.units}</h3><table>${w.items.map(i=>`<tr><td>${esc(i.name)} ×${i.qty}<td>ganancia ${$m(i.profit)}<td><b>${$m(i.profit*w.pct/100)}</b>`).join('')||'<tr><td><small>Sin ventas esta semana</small>'}</table><small>Recibes el ${w.pct}% de la ganancia, no del precio de venta.</small></section>`}
  $('#w').innerHTML=`<div class="wk"><button class="sm" onclick="WK=addD(WK,-7);T(week)" aria-label="Semana anterior">‹</button><div><b>Semana ${dm(WK)} – ${dm(addD(WK,6))}</b><small>Lunes a domingo${WK==mon(today())?' · en curso':''}</small></div><button class="sm" onclick="WK=addD(WK,7);T(week)" aria-label="Semana siguiente">›</button></div>`+body}
+
+async function payout(id,amt,undo){const b=C.barbers.find(x=>x.id==id)?.name||'';if(!undo&&!confirm(`¿Marcar la semana del ${dm(WK)} de ${b} como pagada (${$m(amt)})?`))return;
+ await api('payouts','POST',{barber_id:id,week:WK,amount:amt,undo:!!undo});toast(undo?'Pago deshecho':'Pago registrado');await week()}
 
 // ---------- Agenda ----------
 let AG={d:null,f:0},NF=null;
@@ -265,8 +292,8 @@ async function agenda(){AG.d=AG.d&&AG.d>=today()?AG.d:today();const ad=isA();
  V(pt('Agenda','',`<button class="sm go" onclick="newAp()">+ Nueva cita</button>`)+`<div id="nf"></div>
  <div class="days">${[...Array(15)].map((_,i)=>{const d=addD(today(),i);return`<button class="day" data-ad="${d}" aria-pressed="${AG.d==d}" onclick="T(()=>agDay('${d}'))"><small>${i==0?'Hoy':i==1?'Mañana':wd(d).replace('.','')}</small><b>${+d.slice(8)}</b><small>${mo(d)}</small></button>`}).join('')}</div>
  ${ad?`<div class="chips">${[{id:0,name:'Todos'},...C.barbers].map(b=>`<button class="chipb" data-af="${b.id}" aria-pressed="${AG.f==b.id}" onclick="AG.f=${b.id};pressed('data-af',${b.id});agList()">${esc(b.name)}</button>`).join('')}</div>`:''}
- <div id="al">${skel}</div>${ad?'':'<section id="mh"></section>'}`);REF=()=>T(()=>agDay(AG.d));
- await Promise.all([agDay(AG.d),ad?0:myHours()])}
+ <div id="al">${skel}</div>${ad?'':'<section id="mh"></section><h2 class="h2">Mis ausencias</h2><div id="offs"></div>'}`);REF=()=>T(()=>agDay(AG.d));
+ await Promise.all([agDay(AG.d),ad?0:myHours(),ad?0:offRefresh()])}
 async function agDay(d){AG.d=d;pressed('data-ad',d);if(NF){NF.d=d;nfSlots()}DY=await api('day?date='+d);agList()}
 function agList(){if(!$('#al'))return;const L=DY.appts.filter(a=>!AG.f||a.bid==AG.f),n=L.filter(a=>a.status=='pendiente').length;
  $('#al').innerHTML=`<h2 class="h2">${longD(AG.d)} <span>${n} pendiente${n==1?'':'s'}</span></h2>`+(L.map(a=>apRow(a,AG.d<=today())).join('')||'<div class="empty"><b>Sin citas este día</b></div>')}
@@ -288,6 +315,30 @@ function nfPick(t){NF.t=t;$('#nft').value='';pressed('data-slot',t)}
 async function saveAp(){if(!NF.t)throw Error('Elige una hora libre o escribe otra hora');
  await busy('#nfb',async()=>{await api('appointments','POST',{barber_id:NF.bid,service_id:NF.s,beard:NF.b,mask:NF.m,date:NF.d,time:NF.t,name:$('#nfn').value,phone:$('#nfp').value});toast('Cita agendada');NF=null;$('#nf').innerHTML='';await agDay(AG.d)})}
 
+// ---------- Ausencias y festivos ----------
+// Festivos de Colombia (Ley 18 de 1983, «Ley Emiliani»): los trasladables pasan al lunes siguiente
+function festivosCO(y){const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),
+ F=(mo,da)=>`${y}-${String(mo).padStart(2,'0')}-${String(da).padStart(2,'0')}`,E=F(Math.floor((h+l-7*m+114)/31),(h+l-7*m+114)%31+1),lun=x=>addD(x,(8-new Date(x+'T00:00:00Z').getUTCDay())%7);
+ return[[F(1,1),'Año Nuevo'],[lun(F(1,6)),'Reyes Magos'],[lun(F(3,19)),'San José'],[addD(E,-3),'Jueves Santo'],[addD(E,-2),'Viernes Santo'],[F(5,1),'Día del Trabajo'],[addD(E,43),'Ascensión del Señor'],[addD(E,64),'Corpus Christi'],[addD(E,71),'Sagrado Corazón'],
+  [lun(F(6,29)),'San Pedro y San Pablo'],[F(7,20),'Día de la Independencia'],[F(8,7),'Batalla de Boyacá'],[lun(F(8,15)),'Asunción de la Virgen'],[lun(F(10,12)),'Día de la Raza'],[lun(F(11,1)),'Todos los Santos'],[lun(F(11,11)),'Independencia de Cartagena'],[F(12,8),'Inmaculada Concepción'],[F(12,25),'Navidad']].sort()}
+let OFF=[];
+const offWhen=o=>o.start?h12(o.start)+' – '+h12(o.end):'Todo el día',
+ offRow=o=>{const mine=isA()||o.bid==U.id;return`<div class="rowi"><span class="tm">${wd(o.date).replace('.','')} ${dm(o.date)}</span><div><b>${offWhen(o)}</b><small>${o.bid?esc(o.barber):'Toda la barbería'}${o.note?' · '+esc(o.note):''}</small></div>${mine?`<button class="sm ghost" onclick="T(()=>offDel(${o.id}))">Quitar</button>`:''}</div>`},
+ offForm=()=>`<div class="card"><h3>Bloquear tiempo</h3><small class="hint">Vacaciones, citas médicas, capacitaciones. Las reservas online no ofrecerán ese tiempo.</small>
+ ${isA()?`<label class="f">Para<select id="ob"><option value="0">Toda la barbería</option>${opts(C.barbers)}</select></label>`:''}
+ <div class="row"><label class="f">Día<input id="od" type="date" min="${today()}" value="${today()}"></label><label class="ck" style="align-self:flex-end"><input id="oa" type="checkbox" checked onchange="$('#oh').hidden=this.checked"><span>Todo el día</span></label></div>
+ <div class="row" id="oh" hidden><label class="f">Desde<input id="os" type="time" value="14:00"></label><label class="f">Hasta<input id="oe" type="time" value="16:00"></label></div>
+ <label class="f">Motivo (opcional)<input id="on" maxlength="60" placeholder="Ej.: vacaciones, cita médica"></label><button class="go" onclick="T(offSave)">Bloquear</button></div>`;
+async function offCards(){OFF=await api('timeoff');const fe=isA()?[...festivosCO(+today().slice(0,4)),...festivosCO(+today().slice(0,4)+1)].filter(([d])=>d>=today()&&d<=addD(today(),365)):[];
+ return offForm()+`<div class="card"><h3>Próximos bloqueos</h3>${OFF.map(offRow).join('')||'<small>No hay bloqueos programados.</small>'}</div>`
+ +(fe.length?`<div class="card"><h3>Festivos de Colombia</h3><small class="hint">Marca los días en que la barbería no abre. Los demás siguen con el horario normal.</small>${fe.map(([d,n])=>{const o=OFF.find(x=>!x.bid&&!x.start&&x.date==d);
+  return`<div class="rowi"><span class="tm">${wd(d).replace('.','')} ${dm(d)}</span><div><b>${n}</b><small>${o?'Cerrado':'Abierto'}</small></div>${o?`<button class="sm" onclick="T(()=>offDel(${o.id}))">Abrir</button>`:`<button class="sm" onclick="T(()=>offFest('${d}','${n}'))">Cerrar</button>`}</div>`}).join('')}</div>`:'')}
+async function offSave(){const all=$('#oa').checked,r=await api('timeoff','POST',{barber_id:$('#ob')?.value,date:$('#od').value,start:all?'':$('#os').value,end:all?'':$('#oe').value,note:$('#on').value});
+ toast(r.pend?`Bloqueado. Ojo: ${r.pend} cita${r.pend>1?'s':''} pendiente${r.pend>1?'s':''} en ese tiempo; avísales o reagéndalas.`:'Tiempo bloqueado',r.pend?6000:2200);await offRefresh()}
+async function offFest(d,n){const r=await api('timeoff','POST',{barber_id:0,date:d,note:'Festivo: '+n});toast(r.pend?`Cerrado. Hay ${r.pend} cita${r.pend>1?'s':''} ese día: avísales.`:'Festivo cerrado',r.pend?6000:2200);await offRefresh()}
+async function offDel(id){await api('timeoff/'+id,'DELETE');toast('Bloqueo quitado');await offRefresh()}
+async function offRefresh(){const e=$('#offs');if(e)e.innerHTML=await offCards()}
+
 // ---------- Clientes ----------
 let CS=[],CF='all';
 async function clientes(){V(pt('Clientes')+skel);const cs=CS=await api('clients'),now=Date.now();
@@ -300,9 +351,9 @@ function clList(){const q=($('#cq')?.value||'').toLowerCase().trim(),qd=q.replac
  $('#cll').innerHTML=L.slice(0,200).map(c=>`<button class="rowi btn" onclick="T(()=>clDet(${c.id}))"><span class="av">${ini(c.name||'?')}</span><div><b>${esc(c.name||'Sin nombre')}</b><small>${fmtP(c.phone)} · ${c.visits} ${c.visits==1?'visita':'visitas'}</small></div>
  ${c.d==999?'':`<span class="chip${c.d<0?'':c.d<=7?' ok':''}">${c.d<0?'Vencido '+-c.d+' d':'En '+c.d+' d'}</span>`}</button>`).join('')+(L.length>200?`<small>Mostrando 200 de ${L.length}. Usa el buscador.</small>`:'')||'<div class="empty"><b>Sin resultados</b></div>'}
 async function clDet(id){const c=await api('clients/'+id);
- sheet(`<div class="rowi"><span class="av">${ini(c.name||'?')}</span><div><b>${esc(c.name||'Sin nombre')}</b><small>${fmtP(c.phone)}${c.consent_at?' · autorizó datos '+esc(c.consent_at.slice(0,10)):''}</small></div></div>
+ sheet(`<div class="rowi"><span class="av">${ini(c.name||'?')}</span><div><b>${esc(c.name||'Sin nombre')}</b><small>${fmtP(c.phone)}${c.consent_at?' · autorizó datos '+esc(c.consent_at.slice(0,10)):''}</small></div>${(n=>n?`<span class="chip">Faltó ${n} ${n==1?'vez':'veces'}</span>`:'')(c.appts.filter(x=>x.status=='no_vino').length)}</div>
  <div class="acts"><a class="go" target="_blank" href="${waLink(c.phone,`Hola ${c.name||''}, ya va siendo hora de tu próximo corte en ÁUREO. ¿Te agendamos? ${location.origin}/`)}">Invitar a volver por WhatsApp</a></div>
- <h3>Historial</h3>${c.cuts.map(x=>`<div class="rowi"><span class="tm">${dm(x.created_at.slice(0,10))}</span><div><b>${esc(x.service)}${x.beard?' + barba':''}${x.mask?' + mascarilla':''}</b><small>${esc(x.barber)}</small></div><b class="v">${$m(x.price)}</b></div>`).join('')||'<small>Sin cortes registrados.</small>'}
+ <h3>Historial</h3>${c.cuts.length?`<small class="hint">${c.cuts.length} visita${c.cuts.length==1?'':'s'} · ${$m(sum(c.cuts,'price'))} en total</small>`:''}${c.cuts.map(x=>`<div class="rowi"><span class="tm">${dm(x.created_at.slice(0,10))}</span><div><b>${esc(x.service)}${x.beard?' + barba':''}${x.mask?' + mascarilla':''}</b><small>${esc(x.barber)}</small></div><b class="v">${$m(x.price)}</b></div>`).join('')||'<small>Sin cortes registrados.</small>'}
  ${c.appts.length?`<h3>Citas</h3>${c.appts.map(x=>`<div class="rowi"><span class="tm">${dm(x.starts_at.slice(0,10))}</span><div><b>${h12(x.starts_at.slice(11,16))} · ${esc(x.barber)}</b></div><span class="chip">${esc(x.status.replace('_',' '))}</span></div>`).join('')}`:''}
  <div class="danger"><button class="ghost" onclick="T(()=>delC(${c.id}))">Eliminar datos del cliente</button><small>Borra nombre y celular (derecho de supresión). Sus cortes siguen en los reportes sin nombre.</small></div>`)}
 async function delC(id){if(!confirm('¿Eliminar este cliente y sus datos personales? No se puede deshacer.'))return;await api('clients/'+id,'DELETE');closeSheet();toast('Cliente eliminado');clientes()}
@@ -316,7 +367,7 @@ const STEP=['Elige tu servicio','¿Con quién te atiendes?','Elige día y hora',
  mo=d=>new Date(d+'T00:00:00Z').toLocaleDateString('es-CO',{month:'short',timeZone:'UTC'}).replace('.',''),
  ini=n=>esc(String(n||'?').trim().charAt(0).toUpperCase()||'?'),
  // día abierto: si el barbero (o alguno, si es "sin preferencia") trabaja ese día de la semana
- isOpen=(d,b)=>{const w=new Date(d+'T00:00:00Z').getUTCDay(),L=PI.barbers.filter(x=>!b||x.id==b);return !L.some(x=>x.open)||L.some(x=>(x.open||[]).includes(w))},
+ isOpen=(d,b)=>{const w=new Date(d+'T00:00:00Z').getUTCDay(),L=PI.barbers.filter(x=>!b||x.id==b),off=PI.off||[];return L.some(x=>(!x.open||x.open.includes(w))&&!off.some(o=>o.d==d&&(!o.b||o.b==x.id)))},
  nextOpen=(d,n,b)=>{for(let i=1;i<=n;i++){const x=addD(d,i);if(x>addD(today(),n))return null;if(isOpen(x,b))return x}return null},
  svc=()=>PI.services.find(x=>x.id==bk.s),
  bkTot=()=>(svc()?.price||0)+bk.bd*(PI.extras.Barba||0)+bk.m*(PI.extras.Mascarilla||0),
@@ -420,8 +471,8 @@ function rsPick(t){RS.h=t;pressed('data-slot',t);$('#rsok').disabled=false;$('#r
 async function rsGo(){if(!RS.d||!RS.h)throw Error('Elige el día y la hora');await api('public/resched','POST',{t:RS.t,date:RS.d,time:RS.h});toast('Listo, cambiamos tu cita');manage(RS.t)}
 async function rsCancel(){if(!confirm('¿Seguro que quieres cancelar tu cita?'))return;await api('public/cancel','POST',{t:RS.t});toast('Cita cancelada');manage(RS.t)}
 // ---------- Ajustes (por secciones) ----------
-let S=null,AJ='svc',US=[];
-const AJS=[['svc','Servicios'],['prod','Productos'],['pay','Pagos'],['book','Reservas'],['hrs','Horarios'],['team','Equipo'],['biz','Negocio'],['exp','Exportar y QR']];
+let S=null,AJ='svc',US=[],EDU=null;
+const AJS=[['svc','Servicios'],['prod','Productos'],['pay','Pagos'],['book','Reservas'],['hrs','Horarios y festivos'],['team','Equipo'],['biz','Negocio'],['exp','Exportar y QR']];
 async function ajustes(sec){if(sec)AJ=sec;V(pt('Ajustes')+skel);S=await api('settings');PCT=S.commission_pct;
  V(pt('Ajustes')+`<div class="seg scroll">${AJS.map(([k,n])=>`<button data-aj="${k}" aria-pressed="${AJ==k}" onclick="AJ='${k}';pressed('data-aj','${k}');T(ajSec)">${n}</button>`).join('')}</div><div id="ajs"></div>`);await ajSec()}
 async function ajSec(){const e=$('#ajs');e.innerHTML=skel;const f={svc:svcCard,prod:pcard,pay:cfgCard,book:rulesCard,hrs:hrsCard,team:teamCard,biz:bizCard,exp:expCard}[AJ];e.innerHTML=await f();
@@ -442,15 +493,15 @@ const rulesCard=()=>`<div class="card"><h3>Reservas online</h3><div class="row">
 const bizCard=()=>`<div class="card"><h3>Datos del negocio</h3><small class="hint">Aparecen en la política de privacidad y en las citas.</small><label class="f">Nombre o razón social<input id="b_name" value="${esc(S.biz_name)}"></label><div class="row"><label class="f">NIT o cédula<input id="b_nit" value="${esc(S.biz_nit)}"></label><label class="f">Teléfono<input id="b_phone" value="${esc(S.biz_phone)}"></label></div><label class="f">Correo para solicitudes de datos<input id="b_email" type="email" value="${esc(S.biz_email)}"></label><label class="f">Dirección<input id="b_addr" value="${esc(S.biz_addr)}"></label><button class="go" onclick="T(saveRules)">Guardar</button></div>`;
 async function saveRules(){const v=i=>$('#'+i)?.value;await api('settings','PUT',{slot_min:v('r_slot'),horizon_days:v('r_hor'),notice_min:v('r_not'),max_pending:v('r_max'),lunch_min:v('r_lun'),cancel_min:v('r_can'),biz_name:v('b_name'),biz_nit:v('b_nit'),biz_phone:v('b_phone'),biz_email:v('b_email'),biz_addr:v('b_addr')});S=await api('settings');toast('Guardado')}
 const hrsCard=async()=>{AV=await api('availability');return`<div class="card"><h3>Horario por barbero</h3><select id="vb" onchange="edAv()" aria-label="Barbero">${opts(C.barbers)}</select><div id="ev"></div><button class="go" onclick="T(saveAv)">Guardar horario</button>
- <h3>Almuerzo</h3><div class="row"><input id="lu" type="time" aria-label="Hora de almuerzo"><button onclick="T(saveLunch)">Guardar almuerzo</button></div><small>Se bloquea cada día en las reservas. Vacío = sin almuerzo.</small></div>`};
+ <h3>Almuerzo</h3><div class="row"><input id="lu" type="time" aria-label="Hora de almuerzo"><button onclick="T(saveLunch)">Guardar almuerzo</button></div><small>Se bloquea cada día en las reservas. Vacío = sin almuerzo.</small></div><h2 class="h2">Ausencias y festivos</h2><div id="offs">${await offCards()}</div>`};
 function edAv(){const b=$('#vb').value;$('#ev').innerHTML=[1,2,3,4,5,6,0].map(i=>{const r=AV.find(x=>x.barber_id==b&&x.weekday==i)||{};return`<div class="row hr" data-wd="${i}"><span>${D[i]}</span><input type="time" value="${r.start||''}" aria-label="${D[i]} desde"><input type="time" value="${r.end||''}" aria-label="${D[i]} hasta"></div>`}).join('')+'<small>Deja un día vacío si no trabaja.</small>';$('#lu').value=C.barbers.find(x=>x.id==b)?.lunch||''}
 async function saveAv(){const b=+$('#vb').value,rows=[...document.querySelectorAll('#ev .hr')].map(e=>({weekday:+e.dataset.wd,start:e.children[1].value,end:e.children[2].value})).filter(r=>r.start&&r.end);
  await api('availability','PUT',{barber_id:b,rows});AV=AV.filter(x=>x.barber_id!=b).concat(rows.map(r=>({...r,barber_id:b})));toast('Horario guardado')}
-const teamCard=async()=>{const us=US=await api('users');return`<div class="card"><h3>Equipo</h3>${us.map(u=>`<button class="rowi btn" onclick="edUser(${u.id})"><span class="av">${ini(u.name)}</span><div><b>${esc(u.name)}</b><small>@${esc(u.username)} · ${u.role=='admin'?'Administrador':'Barbero'}</small></div>${u.active?'':'<span class="chip">Inactivo</span>'}</button>`).join('')}</div>
- <div class="card" id="uf"><h3 id="uft">Nuevo usuario</h3><div class="row"><label class="f">Nombre<input id="un"></label><label class="f">Usuario<input id="uu" autocapitalize="off"></label></div><div class="row"><label class="f">Clave temporal<input id="up" type="password" autocomplete="new-password" placeholder="Opcional"></label><label class="f">Rol<select id="ur"><option value="barbero">Barbero</option><option value="admin">Administrador</option></select></label></div><label class="ck"><input id="ua" type="checkbox" checked><span>Activo</span></label>
- <button class="go" onclick="T(saveUser)">Guardar usuario</button><small>Sin clave temporal, entra con cambiar123. En ambos casos se le pide crear su propia clave al ingresar.</small></div>`};
-function edUser(id){const u=US.find(x=>x.id==id);$('#uft').textContent='Editar a '+u.name;$('#un').value=u.name;$('#uu').value=u.username;$('#uu').readOnly=true;$('#up').value='';$('#up').placeholder='Dejar vacío para no cambiarla';$('#ur').value=u.role;$('#ua').checked=!!u.active;$('#uf').scrollIntoView({behavior:'smooth'})}
-async function saveUser(){await api('users','POST',{name:$('#un').value,username:$('#uu').value,password:$('#up').value,role:$('#ur').value,active:$('#ua').checked});toast('Usuario guardado');C=await api('catalog');ajSec()}
+const teamCard=async()=>{const us=US=await api('users');EDU=null;return`<div class="card"><h3>Equipo</h3>${us.map(u=>`<button class="rowi btn" onclick="edUser(${u.id})"><span class="av">${ini(u.name)}</span><div><b>${esc(u.name)}</b><small>@${esc(u.username)} · ${u.role=='admin'?'Administrador':'Barbero'}</small></div>${u.active?'':'<span class="chip">Inactivo</span>'}</button>`).join('')}</div>
+ <div class="card" id="uf"><div class="pt sm2"><h3 id="uft">Nuevo usuario</h3><button class="sm ghost" id="ufn" hidden onclick="T(ajSec)">+ Nuevo</button></div><div class="row"><label class="f">Nombre<input id="un"></label><label class="f">Usuario<input id="uu" autocapitalize="off" autocomplete="off" spellcheck="false"></label></div><div class="row"><label class="f">Clave temporal<input id="up" type="password" autocomplete="new-password" placeholder="Opcional"></label><label class="f">Rol<select id="ur"><option value="barbero">Barbero</option><option value="admin">Administrador</option></select></label></div><label class="ck"><input id="ua" type="checkbox" checked><span>Activo</span></label>
+ <button class="go" onclick="T(saveUser)">Guardar usuario</button><small>El usuario es con el que la persona ingresa: sin espacios ni tildes. Si lo cambias, avísale. Sin clave temporal, un usuario nuevo entra con cambiar123; en ambos casos se le pide crear su propia clave al ingresar.</small></div>`};
+function edUser(id){const u=US.find(x=>x.id==id);EDU=id;$('#ufn').hidden=false;$('#uft').textContent='Editar a '+u.name;$('#un').value=u.name;$('#uu').value=u.username;$('#up').value='';$('#up').placeholder='Dejar vacío para no cambiarla';$('#ur').value=u.role;$('#ua').checked=!!u.active;$('#uf').scrollIntoView({behavior:'smooth'})}
+async function saveUser(){await api('users','POST',{id:EDU,name:$('#un').value,username:$('#uu').value,password:$('#up').value,role:$('#ur').value,active:$('#ua').checked});toast('Usuario guardado');C=await api('catalog');ajSec()}
 const expCard=()=>`<div class="card"><h3>Exportar a Excel o Google Sheets</h3><div class="acts">${[['cuts','Cortes'],['sales','Ventas'],['clients','Clientes'],['resumen','Resumen mensual']].map(([n,l])=>`<a class="go alt" href="/api/export/${n}.csv">${l} (.csv)</a>`).join('')}</div></div>`+qrCard();
 // Arranque: la cookie "s" indica sesión abierta. Sin ella, la reserva se muestra de inmediato (una consulta menos).
 const HS=location.hash,SS=/(^|; )s=1/.test(document.cookie);
