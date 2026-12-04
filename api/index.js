@@ -267,15 +267,16 @@ app.get('/api/clients', auth, adm, A(async (q, r) => r.json(await Q(
 const today = () => new Date(Date.now() - 5 * 36e5).toISOString().slice(0, 10);
 const addD = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const mon = d => addD(d, -((new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7));
+const MIN = { slot_min: 5, horizon_days: 1, cancel_min: 0 }; // pisos: intervalo 0 dejaría el cálculo de horas en un ciclo sin fin
 const NUM = { rent_weekly: 200000, commission_pct: 10, split_pct: 60, slot_min: 30, horizon_days: 14, notice_min: 60, max_pending: 2, lunch_min: 60, cancel_min: 120 }, STR = ['biz_name', 'biz_nit', 'biz_email', 'biz_phone', 'biz_addr'];
 let CF = null; // caché de ajustes (10 s)
 const cfgGet = async () => (CF && CF.t > Date.now()) ? CF.v : (CF = { t: Date.now() + 10e3, v: await (async () => {
   const c = Object.fromEntries((await Q('SELECT key,value FROM settings')).map(x => [x.key, x.value]));
-  return { ...Object.fromEntries(Object.entries(NUM).map(([k, d]) => [k, c[k] != null ? +c[k] : d])), ...Object.fromEntries(STR.map(k => [k, c[k] || ''])) };
+  return { ...Object.fromEntries(Object.entries(NUM).map(([k, d]) => { const v = c[k] != null && c[k] !== '' && isFinite(c[k]) ? +c[k] : d; return [k, k in MIN && v < MIN[k] ? d : v]; })), ...Object.fromEntries(STR.map(k => [k, c[k] || ''])) };
 })() }).v;
 app.get('/api/settings', auth, adm, A(async (q, r) => r.json({ ...(await cfgGet()), models: await Q("SELECT id,name,model FROM users WHERE role='barbero' AND active=1") })));
 app.put('/api/settings', auth, adm, A(async (q, r) => {
-  const v = [...Object.keys(NUM).filter(k => q.body[k] != null).map(k => [k, Math.min(k.endsWith('_pct') ? 100 : 1e9, Math.max(0, +q.body[k] || 0))]), ...STR.filter(k => q.body[k] != null).map(k => [k, String(q.body[k]).trim().slice(0, 120)])];
+  const v = [...Object.keys(NUM).filter(k => q.body[k] != null).map(k => [k, Math.min(k.endsWith('_pct') ? 100 : 1e9, Math.max(MIN[k] || 0, +q.body[k] || NUM[k]))]), ...STR.filter(k => q.body[k] != null).map(k => [k, String(q.body[k]).trim().slice(0, 120)])];
   await db.batch([...v.map(([k, x]) => ({ sql: 'INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', args: [k, x] })),
     ...(q.body.models || []).map(m => ({ sql: "UPDATE users SET model=? WHERE id=? AND role='barbero'", args: [m.model == 'split' ? 'split' : 'silla', m.id] }))], 'write'); CF = null; r.json({ ok: 1 });
 }));
@@ -324,7 +325,7 @@ app.delete('/api/timeoff/:id', auth, A(async (q, r) => {
 
 // ---- Reservas públicas (reglas editables en Ajustes) ----
 const POL_V = 1; // versión de la política de privacidad aceptada
-const hm = t => +t.slice(0, 2) * 60 + +t.slice(3, 5), fm = n => String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
+const hm = t => { const [h, m] = String(t || '').split(':'); return +h * 60 + (+m || 0); }, fm = n => String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
 const ex2 = (c, n, d) => c.services.find(x => x.kind == 'extra' && x.name == n)?.duration || d;
 const svcDur = (c, s, b, m) => (s.duration || 30) + (b ? ex2(c, 'Barba', 15) : 0) + (m ? ex2(c, 'Mascarilla', 10) : 0);
 const inRange = (d, g) => /^\d{4}-\d\d-\d\d$/.test(d || '') && d >= today() && d <= addD(today(), g.horizon_days);
@@ -338,7 +339,8 @@ async function freeSlots(b, date, d, g, skip = 0) { // b = {id, lunch}; skip = c
   for (const o of off) busy.push([hm(o.start), hm(o.e)]);
   if (b.lunch) busy.push([hm(b.lunch), hm(b.lunch) + g.lunch_min]); // almuerzo bloqueado todos los días
   const min = date == today() ? n.getUTCHours() * 60 + n.getUTCMinutes() + g.notice_min : -1;
-  for (const w of av) for (let t = hm(w.start); t + d <= hm(w.e); t += g.slot_min) if (t >= min && !busy.some(([a, e]) => t < e && t + d > a)) out.push(t);
+  const step = Math.max(5, g.slot_min || 30); // nunca 0: evita un ciclo sin fin
+  for (const w of av) for (let t = hm(w.start); t + d <= hm(w.e) && t < 1440; t += step) if (t >= min && !busy.some(([a, e]) => t < e && t + d > a)) out.push(t);
   return out;
 }
 app.get('/api/public/info', A(async (q, r) => {
@@ -428,7 +430,7 @@ app.delete('/api/appointments/:id', auth, A(async (q, r) => {
 app.get('/api/availability', auth, A(async (q, r) => r.json(await Q('SELECT id,barber_id,weekday,start,"end" AS "end" FROM availability WHERE ?=1 OR barber_id=?', [isA(q), q.u.id]))));
 app.put('/api/availability', auth, adm, A(async (q, r) => {
   await db.batch([{ sql: 'DELETE FROM availability WHERE barber_id=?', args: [q.body.barber_id] },
-    ...q.body.rows.map(x => ({ sql: 'INSERT INTO availability(barber_id,weekday,start,"end") VALUES(?,?,?,?)', args: [q.body.barber_id, x.weekday, x.start, x.end] }))], 'write');
+    ...q.body.rows.filter(x => /^\d\d:\d\d$/.test(x.start) && /^\d\d:\d\d$/.test(x.end) && x.start < x.end).map(x => ({ sql: 'INSERT INTO availability(barber_id,weekday,start,"end") VALUES(?,?,?,?)', args: [q.body.barber_id, x.weekday, x.start, x.end] }))], 'write');
   r.json({ ok: 1 });
 }));
 

@@ -148,8 +148,9 @@ const $=s=>document.querySelector(s),$m=n=>'$'+Math.round(n).toLocaleString('es-
  ex=n=>C.services.find(s=>s.name==n&&s.kind=='extra')?.price||0,
  LOGO='<div class="w" role="img" aria-label="ÁUREO"><i class="a">A</i>UREO</div>';
 let U,C,AV,TABS,st={};
-async function api(p,m='GET',b){const r=await fetch('/api/'+p,{method:m,headers:{'Content-Type':'application/json'},body:b&&JSON.stringify(b)}),j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.error||'Error');return j}
+async function api(p,m='GET',b){let r;try{r=await fetch('/api/'+p,{method:m,headers:{'Content-Type':'application/json'},body:b&&JSON.stringify(b),signal:AbortSignal.timeout?.(20e3)})}catch(e){throw Error(e.name=='TimeoutError'?'El servidor tardó demasiado. Intenta de nuevo.':'Sin conexión. Revisa tu internet e intenta de nuevo.')}const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.error||'Algo salió mal. Intenta de nuevo.');return j}
 function toast(t,ms=2200){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(toast.k);toast.k=setTimeout(()=>e.style.display='none',ms)}
+const failBox=(m,fn)=>`<div class="empty"><b>No pudimos cargar las horas</b><small>${esc(m)}</small><button class="in" onclick="${fn}">Reintentar</button></div>`;
 async function T(f){try{await f()}catch(e){toast(e.message)}}
 
 
@@ -309,7 +310,7 @@ function newAp(){if(NF){NF=null;return $('#nf').innerHTML=''}const cs=cortes();N
  <div class="row"><input id="nfn" placeholder="Nombre del cliente" aria-label="Nombre del cliente"><input id="nfp" placeholder="Celular" inputmode="tel" aria-label="Celular"></div>
  <button class="go" id="nfb" onclick="T(saveAp)">Agendar</button><button class="ghost" onclick="newAp()">Cerrar</button></div>`;T(nfSlots)}
 async function nfSlots(){if(!NF||!$('#nfs'))return;NF.t=null;$('#nft').value='';$('#nfd').textContent='Horas libres · '+longD(NF.d);$('#nfs').innerHTML='<div class="sk" style="height:90px"></div>';
- const k=JSON.stringify(NF),r=await api(`public/slots?barber=${NF.bid}&date=${NF.d}&service=${NF.s}&beard=${NF.b}&mask=${NF.m}`);if(!NF||JSON.stringify(NF)!=k)return;
+ const k=JSON.stringify(NF);let r;try{r=await api(`public/slots?barber=${NF.bid}&date=${NF.d}&service=${NF.s}&beard=${NF.b}&mask=${NF.m}`)}catch(e){if(NF&&JSON.stringify(NF)==k)$('#nfs').innerHTML=failBox(e.message,'T(nfSlots)');return}if(!NF||JSON.stringify(NF)!=k)return;
  $('#nfs').innerHTML=slotsHTML(r.slots,null,'nfPick')||'<small>Sin horas libres en el horario del barbero.</small>'}
 function nfPick(t){NF.t=t;$('#nft').value='';pressed('data-slot',t)}
 async function saveAp(){if(!NF.t)throw Error('Elige una hora libre o escribe otra hora');
@@ -420,7 +421,7 @@ function bkDay(d){bk.d=d;bk.t=null;pressed('data-day',d);bkUpd();T(bkSlots)}
 async function bkDays(){if(!bk.d||!isOpen(bk.d,bk.b))bk.d=isOpen(today(),bk.b)?today():nextOpen(today(),PI.days,bk.b);if(!bk.d)return $('#slots').innerHTML=slotsHTML([]);
  pressed('data-day',bk.d);document.querySelector(`[data-day="${bk.d}"]`)?.scrollIntoView({inline:'center',block:'nearest'});await bkSlots()}
 async function bkSlots(){const k=JSON.stringify([bk.b,bk.s,bk.d,bk.bd,bk.m]);bk.key=k;$('#slots').innerHTML='<div class="sk" style="height:150px"></div>';
- const r=await api(`public/slots?barber=${bk.b}&date=${bk.d}&beard=${bk.bd}&mask=${bk.m}&service=${bk.s}`);if(bk.key!=k||!$('#slots'))return;
+ let r;try{r=await api(`public/slots?barber=${bk.b}&date=${bk.d}&beard=${bk.bd}&mask=${bk.m}&service=${bk.s}`)}catch(e){if(bk.key==k&&$('#slots'))$('#slots').innerHTML=failBox(e.message,'T(bkSlots)');return}if(bk.key!=k||!$('#slots'))return;
  $('#slots').innerHTML=slotsHTML(r.slots,bk.t,'bkPick',nextOpen(bk.d,PI.days,bk.b),'bkDay')}
 function bkPick(t){bkSet('t',t)}
 addEventListener('popstate',e=>{if(bk&&$('.bkw')&&e.state&&e.state.bk!=null){bk.step=e.state.bk;bkR()}});
@@ -465,7 +466,7 @@ function rsOpen(){$('.done .acts').hidden=true;$('#rs').innerHTML=`<h2 class="lb
  <div class="acts"><button class="go" id="rsok" disabled onclick="T(rsGo)">Confirmar nuevo horario</button><button class="lnk" onclick="manage(RS.t)">Dejarla como está</button></div>`;
  const d=isOpen(today(),RS.a.bid)?today():nextOpen(today(),RS.a.days,RS.a.bid);if(d)T(()=>rsDay(d))}
 async function rsDay(d){RS.d=d;RS.h=null;$('#rsok').disabled=true;pressed('data-day',d);$('#rhr').innerHTML='<div class="sk" style="height:150px"></div>';
- const r=await api(`public/slots?t=${encodeURIComponent(RS.t)}&date=${d}`);if(RS.d!=d)return;
+ let r;try{r=await api(`public/slots?t=${encodeURIComponent(RS.t)}&date=${d}`)}catch(e){if(RS.d==d)$('#rhr').innerHTML=failBox(e.message,`T(()=>rsDay('${d}'))`);return}if(RS.d!=d)return;
  $('#rhr').innerHTML=slotsHTML(r.slots,null,'rsPick',nextOpen(d,RS.a.days,RS.a.bid),'rsDay')}
 function rsPick(t){RS.h=t;pressed('data-slot',t);$('#rsok').disabled=false;$('#rsok').textContent='Cambiar a '+wd(RS.d).replace('.','')+' '+dm(RS.d)+' · '+h12(t)}
 async function rsGo(){if(!RS.d||!RS.h)throw Error('Elige el día y la hora');await api('public/resched','POST',{t:RS.t,date:RS.d,time:RS.h});toast('Listo, cambiamos tu cita');manage(RS.t)}
