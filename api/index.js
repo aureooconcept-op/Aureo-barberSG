@@ -246,10 +246,12 @@ async function freeSlots(b, date, d, g, skip = 0) { // b = {id, lunch}; skip = c
   return out;
 }
 app.get('/api/public/info', A(async (q, r) => {
-  const [c, g] = await Promise.all([catalog(), cfgGet()]);
+  const [c, g, av] = await Promise.all([catalog(), cfgGet(), Q('SELECT DISTINCT barber_id b,weekday w FROM availability')]);
+  const open = {}; for (const x of av) (open[x.b] = open[x.b] || []).push(x.w); // días que trabaja cada barbero
   // información pública: la CDN de Vercel la sirve en caché sin despertar la función
-  r.set('Cache-Control', 'public, max-age=0, s-maxage=30, stale-while-revalidate=300').json({ services: c.services.filter(x => x.kind == 'corte' && x.active).map(({ id, name, price }) => ({ id, name, price })),
-    extras: Object.fromEntries(c.services.filter(x => x.kind == 'extra').map(x => [x.name, x.price])), barbers: c.barbers.map(({ id, name }) => ({ id, name })),
+  r.set('Cache-Control', 'public, max-age=0, s-maxage=30, stale-while-revalidate=300').json({ services: c.services.filter(x => x.kind == 'corte' && x.active).map(({ id, name, price, duration }) => ({ id, name, price, dur: duration || 30 })),
+    extras: Object.fromEntries(c.services.filter(x => x.kind == 'extra').map(x => [x.name, x.price])), xdur: Object.fromEntries(c.services.filter(x => x.kind == 'extra').map(x => [x.name, x.duration || 0])),
+    barbers: c.barbers.map(({ id, name }) => ({ id, name, open: open[id] || [] })), cancel: g.cancel_min,
     days: g.horizon_days, wa: process.env.SHOP_WHATSAPP || '', biz: { name: g.biz_name, nit: g.biz_nit, email: g.biz_email, phone: g.biz_phone, addr: g.biz_addr } });
 }));
 app.get('/api/public/slots', A(async (q, r) => {
@@ -284,7 +286,7 @@ app.post('/api/public/book', A(async (q, r) => {
 const apptBy = t => one('SELECT a.id,a.barber_id,a.starts_at,a.dur,a.notes,a.status,u.name barber,c.name client,c.phone FROM appointments a JOIN users u ON u.id=a.barber_id LEFT JOIN clients c ON c.id=a.client_id WHERE a.token=?', [String(t || '')]);
 app.get('/api/public/appt', A(async (q, r) => {
   const [a, g] = await Promise.all([apptBy(q.query.t), cfgGet()]); if (!a) return r.status(404).json({ error: 'No encontramos esta cita' });
-  r.json({ barber: a.barber, date: a.starts_at.slice(0, 10), time: a.starts_at.slice(11, 16), what: (a.notes || '').replace('Web · ', ''), status: a.status, canChange: a.status == 'pendiente' && minsTo(a.starts_at) >= g.cancel_min, cancel_min: g.cancel_min, days: g.horizon_days });
+  r.json({ barber: a.barber, bid: a.barber_id, dur: a.dur || 30, date: a.starts_at.slice(0, 10), time: a.starts_at.slice(11, 16), what: (a.notes || '').replace('Web · ', ''), status: a.status, canChange: a.status == 'pendiente' && minsTo(a.starts_at) >= g.cancel_min, cancel_min: g.cancel_min, days: g.horizon_days });
 }));
 app.post('/api/public/cancel', A(async (q, r) => {
   const [a, g] = await Promise.all([apptBy(q.body.t), cfgGet()]); if (!a || a.status != 'pendiente') return r.status(404).json({ error: 'La cita ya no está activa' });

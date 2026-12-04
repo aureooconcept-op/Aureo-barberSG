@@ -4,7 +4,7 @@
 <meta property="og:title" content="ÁUREO · Reserva tu cita"><meta property="og:description" content="Elige barbero, servicio y hora. Sin llamadas."><meta property="og:image" content="/icon-512.png"><meta property="og:type" content="website">
 <link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'"><noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap"></noscript>
+<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700;800&display=swap" onload="this.onload=null;this.rel='stylesheet'"><noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700;800&display=swap"></noscript>
 <style>
 /* Identidad ÁUREO: carbón, jade, oro y marfil. Usa SIEMPRE estas variables. */
 :root{--c:#2b2e30;--d:#1d1f21;--k:#171819;--s1:#25282a;--s2:#202325;--j:#1fa37a;--j2:#17886a;--j3:#14785a;--jt:#0d1f19;--m:#8fdcc0;--g:#8a9092;--i:#f1eee4;--o:#d9b25e;--l:#3a3d3f;--r:12px}
@@ -40,6 +40,61 @@ nav svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;st
 .ph{display:flex;justify-content:space-between;align-items:center;padding:calc(14px + env(safe-area-inset-top)) 2px 12px}.ph .w{font-size:19px}.in{width:auto;margin:0;padding:8px 16px;font-size:12px;border-radius:99px}.dayrow{display:flex;gap:8px;overflow-x:auto;padding-bottom:8px;margin-bottom:8px}.dayrow .tile{min-width:78px;min-height:64px;padding:8px}.hrs{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:8px}.hrs .tile{min-height:44px;padding:10px 4px}.hrs>small{grid-column:1/-1}
 a.go{display:block;text-align:center;text-decoration:none;border-radius:var(--r);margin-bottom:8px}.ck{display:flex;gap:10px;align-items:flex-start;font-size:12px;color:var(--g);margin:6px 0 12px;cursor:pointer}.ck input{margin:2px 0 0;accent-color:var(--j)}.c{text-align:center}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* ---- Reserva pública ----
+   VOICE cálida y sobria: «Sin ruido. Con identidad.»
+   IDEA el tiquete de la cita que se va llenando mientras eliges
+   PICTURE tiquete marfil con el logo (al lado en pantalla ancha, al confirmar en celular)
+   COLOUR carbón de fondo, marfil para texto y tiquete, jade para lo elegido; oro solo en la tilde
+   TYPE Poppins 800 para titulares, Poppins 300/400 para el texto
+   LAYOUT celular: un paso por pantalla con barra fija abajo; escritorio: pasos a la izquierda, tiquete a la derecha */
+body.pub{--sf:#222527;background:radial-gradient(640px 320px at 100% -6%,rgba(31,163,122,.2),transparent 70%),var(--c);font-weight:300}
+.pub b,.pub button{font-weight:600}.pub small{font-size:13px}
+.pub .in{font-weight:400;background:transparent;color:var(--i);text-decoration:none}
+.bkw{display:grid;grid-template-columns:minmax(0,1fr);gap:28px;align-items:start}
+.side{display:none}
+@media(min-width:760px){.bkw{grid-template-columns:minmax(0,1fr) 290px}.side{display:block;position:sticky;top:24px;margin-top:64px}.tkm{display:none}}
+.prog{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:6px 0 20px}.prog i{height:3px;border-radius:3px;background:var(--l);transition:background .3s}.prog i.on{background:var(--j)}
+.sh{display:flex;gap:12px;align-items:center;margin-bottom:20px}.sh small{color:var(--g)}
+.sh h1,.done h1{margin:0;font-size:clamp(28px,7.4vw,38px);font-weight:800;line-height:1.08;letter-spacing:-.02em}
+.bk-b{width:44px;height:44px;flex:none;margin:0;padding:0 0 3px;border-radius:50%;font-size:24px;line-height:1;background:var(--sf)}
+.list{display:grid;gap:8px;margin-bottom:26px}
+.opt{display:flex;align-items:center;gap:14px;text-align:left;margin:0;padding:12px 16px;min-height:66px;background:var(--sf);border-radius:14px}
+.opt .nm{flex:1;min-width:0}.opt .nm b{display:block;line-height:1.3}.opt .pr{white-space:nowrap;font-weight:600}
+.opt:hover{border-color:#50555a}
+.opt[aria-pressed=true]{border-color:var(--j);background:linear-gradient(rgba(31,163,122,.14),rgba(31,163,122,.14)),var(--sf)}
+.rd,.bx{width:22px;height:22px;flex:none;border:2px solid var(--g);border-radius:50%;position:relative}.bx{border-radius:7px}
+[aria-pressed=true] .rd{border-color:var(--j);background:var(--j);box-shadow:inset 0 0 0 4px var(--sf)}
+[aria-pressed=true] .bx{border-color:var(--j);background:var(--j)}[aria-pressed=true] .bx::after{content:"";position:absolute;left:6px;top:2px;width:6px;height:11px;border:solid var(--jt);border-width:0 2.5px 2.5px 0;transform:rotate(45deg)}
+.av{width:44px;height:44px;flex:none;border-radius:50%;display:grid;place-items:center;background:var(--l);font-weight:700;font-size:17px}
+.av.mono{background:var(--d);font-size:20px}.av.mono .a{padding-top:4px}
+[aria-pressed=true] .av{background:var(--j);color:var(--jt)}
+.lbl{font-size:16px;font-weight:600;margin:0 0 10px}
+.days{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x proximity;margin:0 -14px 20px;padding:2px 14px 8px;scrollbar-width:none}.days::-webkit-scrollbar{display:none}
+.day{flex:none;width:62px;margin:0;padding:10px 0 8px;display:flex;flex-direction:column;align-items:center;border-radius:14px;background:var(--sf);scroll-snap-align:center}
+.day b{font-size:22px;line-height:1.25}.day small{font-size:12px;color:var(--g)}
+.day[aria-pressed=true],.slot[aria-pressed=true]{background:var(--j);border-color:var(--j);color:var(--jt)}.day[aria-pressed=true] small{color:var(--jt)}
+.day:disabled{opacity:.3;cursor:default}.day:disabled:active{transform:none}
+.tg2{margin-bottom:18px}.tg2 h4{margin:0 0 8px;font-size:14px;font-weight:400;color:var(--g)}
+.tg2 .hrs{grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}
+.slot{margin:0;padding:12px 4px;border-radius:12px;background:var(--sf);white-space:nowrap}
+.empty{display:grid;gap:10px;justify-items:center;padding:26px 16px;border:1px dashed var(--l);border-radius:14px;text-align:center}.empty .in{width:auto}
+.dock{position:fixed;left:0;right:0;bottom:0;z-index:6;display:flex;gap:14px;align-items:center;padding:12px max(16px,calc(50vw - 396px)) calc(12px + env(safe-area-inset-bottom));background:rgba(34,37,39,.95);backdrop-filter:blur(12px);border-top:1px solid var(--l)}
+.dock .dk{flex:1;min-width:0}.dk b{display:block;font-size:20px;line-height:1.2}.dk small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dock .go{width:auto;margin:0;padding:15px 28px}.go:disabled{opacity:.4;box-shadow:none;cursor:default}
+.tk{background:var(--i);color:var(--c);border-radius:16px;padding:18px 20px 16px;box-shadow:0 16px 36px rgba(0,0,0,.3);margin-bottom:22px}
+.tk-h{display:flex;justify-content:space-between;align-items:center}.tk-h .w{font-size:14px}.tk-h span{font-size:13px;font-weight:600;color:#5c6163}.tk.ok .tk-h span{color:var(--j3)}
+.tk-w{position:relative;padding:20px 0 16px;margin-bottom:14px;border-bottom:2px dashed #d3cec1}.tk-w small{display:block;color:#5c6163;font-size:14px}.tk-w b{display:block;font-size:44px;font-weight:800;line-height:1.05;letter-spacing:-.02em;white-space:nowrap}
+.tk-w::before,.tk-w::after{content:"";position:absolute;bottom:-12px;width:22px;height:22px;border-radius:50%;background:var(--c)}.tk-w::before{left:-31px}.tk-w::after{right:-31px}
+.tk dl{margin:0;display:grid;gap:7px}.tk dl div{display:flex;justify-content:space-between;gap:12px;font-size:14px}.tk dt{color:#5c6163}.tk dd{margin:0;font-weight:600;text-align:right}
+.fm label:not(.ck){display:block;font-size:14px;font-weight:600;margin:6px 0 6px}
+.tel{display:flex}.tel span{display:grid;place-items:center;padding:0 14px;margin-bottom:8px;border:1px solid var(--l);border-right:0;border-radius:12px 0 0 12px;background:var(--sf);color:var(--g)}.tel input{border-radius:0 12px 12px 0}
+.hint{display:block;margin:-2px 0 10px}
+.done{max-width:440px;margin:6px auto 0}.done>p{color:var(--g);margin:6px 0 22px}.done .tk{margin-top:20px}
+.acts{display:grid;gap:8px}.acts .go{margin:0;width:100%}
+.go.alt{background:transparent;border:1px solid var(--j);color:var(--m);box-shadow:none;font-weight:600}
+.ghost{margin:0;background:transparent;color:var(--g)}
+.lnk{width:auto;background:none;border:0;color:var(--m);text-decoration:underline;padding:10px}
+.note{color:var(--g);font-size:14px;margin:16px 0 4px}.foot{margin-top:8px}
 </style></head><body>
 <div id="toast"></div><header hidden><div class="w" role="img" aria-label="ÁUREO"><i class="a">A</i>UREO</div><span class="pill" id="who"></span></header><div id="v"></div><nav id="nav"></nav>
 <script>
@@ -57,8 +112,8 @@ async function T(f){try{await f()}catch(e){toast(e.message)}}
 
 
 const IC={reg:'<path d="M12 5v14M5 12h14"/>',res:'<path d="M5 20V10M12 20V4M19 20v-7"/>',ag:'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',cl:'<circle cx="9" cy="8" r="3"/><path d="M3 20c0-4 3-6 6-6s6 2 6 6M16 11a3 3 0 100-6M21 20c0-3-2-5-4-5.5"/>',aj:'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',out:'<path d="M10 5H5v14h5M15 8l4 4-4 4M19 12H9"/>'};
-function login(){$('#nav').innerHTML='';$('header').hidden=true;V(`<div class="splash">${LOGO}<div class="sub">EST. 2026</div><div class="tg">STYLE · CULTURE · IDENTITY</div></div><form class="card sign" onsubmit="T(async()=>{await api('login','POST',{username:$('#u').value,password:$('#p').value});start(await api('boot'))});return false"><input id="u" placeholder="Usuario" aria-label="Usuario" autocapitalize="off" autocomplete="username" required><input id="p" type="password" placeholder="Clave" aria-label="Clave" autocomplete="current-password" required><button class="go">Entrar</button></form><p class="c"><a href="#" onclick="publicHome();return false">‹ Volver a reservas</a></p>`)}
-function start(b){U=b.u;C=b;$('header').hidden=false;$('#who').textContent=U.name;const a=U.role=='admin';
+function login(){bk=null;hd();V(`<div class="splash">${LOGO}<div class="sub">EST. 2026</div><div class="tg">STYLE · CULTURE · IDENTITY</div></div><form class="card sign" onsubmit="T(async()=>{await api('login','POST',{username:$('#u').value,password:$('#p').value});start(await api('boot'))});return false"><input id="u" placeholder="Usuario" aria-label="Usuario" autocapitalize="off" autocomplete="username" required><input id="p" type="password" placeholder="Clave" aria-label="Clave" autocomplete="current-password" required><button class="go">Entrar</button></form><p class="c"><a href="#" onclick="publicHome();return false">‹ Volver a reservas</a></p>`)}
+function start(b){bk=null;document.body.classList.remove('pub');U=b.u;C=b;$('header').hidden=false;$('#who').textContent=U.name;const a=U.role=='admin';
  TABS=[['Registrar',reg,'reg'],[a?'Reportes':'Mis números',resumen,'res'],['Agenda',agenda,'ag'],...(a?[['Clientes',clientes,'cl'],['Ajustes',ajustes,'aj']]:[])];
  $('#nav').innerHTML=TABS.map((x,i)=>`<button onclick="go(${i})"><svg viewBox="0 0 24 24">${IC[x[2]]}</svg>${x[0]}</button>`).join('')+`<button onclick="api('logout','POST').then(publicHome)"><svg viewBox="0 0 24 24">${IC.out}</svg>Salir</button>`;go(0)}
 function go(i){document.querySelectorAll('nav button').forEach((b,j)=>b.classList.toggle('on',i==j));T(TABS[i][1])}
@@ -132,32 +187,92 @@ async function clientes(){const cs=await api('clients'),now=Date.now();
  <div class="card"><h3>Todos los clientes (${cs.length})</h3><table>${H}${cs.map(cl).join('')}</table></div>`)}
 
 // ---------- Página pública de reservas (QR) ----------
-let bk,PI;
-async function publicHome(){$('#nav').innerHTML='';$('header').hidden=true;V('<div class="sk"></div><div class="sk"></div>');
- try{PI=PI||await api('public/info')}catch(e){return V('<div class="card">No se pudo cargar. Intenta de nuevo.</div>')}
- bk={b:0,s:PI.services[0]?.id,bd:0,m:0,d:null,t:null};
- V(`<div class="ph">${LOGO}<button class="in" onclick="login()">Ingresar</button></div>
- <div class="hero"><span class="pill">Reserva online</span><div class="big" style="font-size:26px">Agenda tu cita</div><small>Elige barbero, servicio y hora. Sin llamadas.</small></div>
- <div class="card"><h3>1 · Barbero</h3><div class="tiles"><button class="tile" data-pb="0" onclick="pk('b',0)"><b>Cualquiera</b><small>Primera hora libre</small></button>${PI.barbers.map(x=>`<button class="tile" data-pb="${x.id}" onclick="pk('b',${x.id})"><b>${esc(x.name)}</b></button>`).join('')}</div></div>
- <div class="card"><h3>2 · Servicio</h3><div class="tiles">${PI.services.map(s=>`<button class="tile" data-ps="${s.id}" onclick="pk('s',${s.id})"><b>${esc(s.name)}</b><small>${$m(s.price)}</small></button>`).join('')}</div>
- <div class="tiles"><button class="tile" id="pbd" onclick="pk('bd',bk.bd^1)"><b>+ Barba</b><small>${$m(PI.extras.Barba||0)}</small></button><button class="tile" id="pm" onclick="pk('m',bk.m^1)"><b>+ Mascarilla</b><small>${$m(PI.extras.Mascarilla||0)}</small></button></div><div class="tot"><span>Valor</span><b id="pt"></b></div></div>
- <div class="card"><h3>3 · Día y hora</h3><div class="dayrow">${[...Array(PI.days+1)].map((_,i)=>{const d=addD(today(),i);return`<button class="tile" data-pd="${d}" onclick="pk('d','${d}')"><b>${wd(d)}</b><small>${dm(d)}</small></button>`}).join('')}</div><div class="hrs" id="phr"><small>Elige un día para ver las horas libres</small></div></div>
- <div class="card"><h3>4 · Tus datos</h3><input id="pn" placeholder="Nombre" aria-label="Nombre" autocomplete="name"><input id="pp" placeholder="Celular" aria-label="Celular" inputmode="tel" autocomplete="tel"><input id="hp" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px"><label class="ck"><input id="pc" type="checkbox"><span>Autorizo el tratamiento de mis datos según la <a href="#privacidad" target="_blank">Política de privacidad</a>, para gestionar mi cita y enviarme recordatorios.</span></label><button class="go" onclick="T(book)">Confirmar cita</button></div><p class="c"><small><a href="#privacidad" target="_blank">Política de privacidad</a></small></p>`);T(pu)}
-function pk(k,v){bk[k]=v;bk.t=null;T(pu)}
-async function pu(){document.querySelectorAll('[data-pb]').forEach(e=>e.classList.toggle('on',e.dataset.pb==bk.b));document.querySelectorAll('[data-ps]').forEach(e=>e.classList.toggle('on',e.dataset.ps==bk.s));document.querySelectorAll('[data-pd]').forEach(e=>e.classList.toggle('on',e.dataset.pd==bk.d));
- $('#pbd').classList.toggle('on',!!bk.bd);$('#pm').classList.toggle('on',!!bk.m);const s=PI.services.find(x=>x.id==bk.s);$('#pt').textContent=$m((s?.price||0)+bk.bd*(PI.extras.Barba||0)+bk.m*(PI.extras.Mascarilla||0));
- if(!bk.d)return;const k=JSON.stringify([bk.b,bk.s,bk.d,bk.bd,bk.m]);bk.k=k;$('#phr').innerHTML='<small>Buscando horas…</small>';
- const r=await api(`public/slots?barber=${bk.b}&date=${bk.d}&beard=${bk.bd}&mask=${bk.m}&service=${bk.s}`);if(bk.k!=k)return;
- $('#phr').innerHTML=r.slots.map(x=>`<button class="tile" onclick="bk.t='${x}';document.querySelectorAll('#phr .tile').forEach(e=>e.classList.toggle('on',e.textContent=='${x}'))">${x}</button>`).join('')||'<small>Sin horas libres ese día</small>'}
-async function book(){if(!bk.d||!bk.t)throw Error('Elige el día y la hora');const pp=$('#pp').value.replace(/\D/g,''),px=pp.length==10?'57'+pp:pp;
- const r=await api('public/book','POST',{barber:bk.b,service_id:bk.s,beard:bk.bd,mask:bk.m,date:bk.d,time:bk.t,name:$('#pn').value,phone:$('#pp').value,consent:$('#pc').checked,hp:$('#hp').value});
- V(`<div class="ph">${LOGO}</div><div class="hero"><span class="pill">Cita confirmada</span><div class="big" style="font-size:28px">${dm(bk.d)} · ${bk.t}</div><small>${r.barber?'Con '+esc(r.barber)+' · ':''}${r.dur||''} min</small></div>
- <div class="card"><p>Te esperamos en ÁUREO. Con este enlace puedes cambiar o cancelar tu cita; guárdalo:</p><a class="go" target="_blank" href="https://wa.me/${px}?text=${encodeURIComponent('Mi cita en ÁUREO: '+location.origin+'/#cita='+r.token)}">Guardar mi enlace en WhatsApp</a>${PI.wa?`<a class="go" href="https://wa.me/${PI.wa}?text=${encodeURIComponent('Hola, tengo una cita el '+dm(bk.d)+' a las '+bk.t)}">Escribir por WhatsApp</a>`:''}<button onclick="publicHome()">Hacer otra reserva</button></div>`)}
+// Un paso por pantalla: servicio → barbero → día y hora → datos. El tiquete marfil resume la cita.
+let bk,PI,LB;
+const STEP=['Elige tu servicio','¿Con quién te atiendes?','Elige día y hora','Confirma tu cita'],
+ hm=t=>+t.slice(0,2)*60+ +t.slice(3,5),
+ h12=t=>{const h=+t.slice(0,2);return(h%12||12)+t.slice(2,5)+(h<12?' am':' pm')},
+ longD=d=>{const s=new Date(d+'T00:00:00Z').toLocaleDateString('es-CO',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'});return s[0].toUpperCase()+s.slice(1)},
+ mo=d=>new Date(d+'T00:00:00Z').toLocaleDateString('es-CO',{month:'short',timeZone:'UTC'}).replace('.',''),
+ ini=n=>esc(String(n||'?').trim().charAt(0).toUpperCase()||'?'),
+ // día abierto: si el barbero (o alguno, si es "sin preferencia") trabaja ese día de la semana
+ isOpen=(d,b)=>{const w=new Date(d+'T00:00:00Z').getUTCDay(),L=PI.barbers.filter(x=>!b||x.id==b);return !L.some(x=>x.open)||L.some(x=>(x.open||[]).includes(w))},
+ nextOpen=(d,n,b)=>{for(let i=1;i<=n;i++){const x=addD(d,i);if(x>addD(today(),n))return null;if(isOpen(x,b))return x}return null},
+ svc=()=>PI.services.find(x=>x.id==bk.s),
+ bkTot=()=>(svc()?.price||0)+bk.bd*(PI.extras.Barba||0)+bk.m*(PI.extras.Mascarilla||0),
+ bkDur=()=>(svc()?.dur||30)+bk.bd*((PI.xdur||{}).Barba||15)+bk.m*((PI.xdur||{}).Mascarilla||10),
+ bkWhat=()=>(svc()?.name||'')+(bk.bd?' + barba':'')+(bk.m?' + mascarilla':''),
+ bkBar=()=>bk.b?PI.barbers.find(x=>x.id==bk.b)?.name||'':'Primero disponible',
+ bkT=()=>({d:bk.d,t:bk.t,what:bkWhat(),bar:bkBar(),dur:bkDur(),tot:bkTot()}),
+ pubTop=r=>`<div class="ph">${LOGO}${r||''}</div>`;
+const ticket=o=>`<div class="tk${o.ok?' ok':''}"><div class="tk-h">${LOGO}<span>${o.ok?'✓ Confirmada':o.lbl||'Tu cita'}</span></div>
+ <div class="tk-w"><small>${o.d?longD(o.d):'Día por elegir'}</small><b>${o.t?h12(o.t):'—'}</b></div>
+ <dl><div><dt>Servicio</dt><dd>${esc(o.what)}</dd></div><div><dt>Barbero</dt><dd>${esc(o.bar)}</dd></div><div><dt>Duración</dt><dd>${o.dur} min</dd></div>${o.tot!=null?`<div><dt>Valor</dt><dd>${$m(o.tot)}</dd></div>`:''}</dl></div>`;
+const daysHTML=(n,sel,fn,b)=>`<div class="days" role="group" aria-label="Día">${[...Array(n+1)].map((_,i)=>{const d=addD(today(),i);
+ return`<button class="day" data-day="${d}" aria-pressed="${sel==d}" ${isOpen(d,b)?'':'disabled aria-label="Cerrado"'} onclick="${fn}('${d}')"><small>${i==0?'Hoy':i==1?'Mañana':wd(d).replace('.','')}</small><b>${+d.slice(8)}</b><small>${mo(d)}</small></button>`}).join('')}</div>`;
+const slotsHTML=(l,sel,fn,nx,nfn)=>!l.length?`<div class="empty"><b>No quedan horas libres este día</b>${nx?`<button class="in" onclick="${nfn}('${nx}')">Ver ${wd(nx).replace('.','')} ${dm(nx)}</button>`:'<small>Prueba con otro día.</small>'}</div>`
+ :[['Mañana',0,720],['Tarde',720,1080],['Noche',1080,1440]].map(([n,a,b])=>{const x=l.filter(t=>hm(t)>=a&&hm(t)<b);
+ return x.length?`<div class="tg2"><h4>${n}</h4><div class="hrs">${x.map(t=>`<button class="slot" data-slot="${t}" aria-pressed="${sel==t}" onclick="${fn}('${t}')">${h12(t)}</button>`).join('')}</div></div>`:''}).join('');
+const pressed=(a,v)=>document.querySelectorAll(`[${a}]`).forEach(e=>e.setAttribute('aria-pressed',String(e.getAttribute(a)==v)));
+
+async function publicHome(){hd();V('<div class="sk"></div><div class="sk"></div>');
+ try{PI=PI||await api('public/info')}catch(e){return V(pubTop()+'<div class="empty"><b>No pudimos cargar las reservas</b><button class="in" onclick="publicHome()">Intentar de nuevo</button></div>')}
+ bk={step:0,s:PI.services[0]?.id,bd:0,m:0,b:0,d:null,t:null,n:'',p:''};history.replaceState({bk:0},'');bkR()}
+const S1=()=>`<div class="list" role="group" aria-label="Servicio">${PI.services.map(s=>`<button class="opt" data-s="${s.id}" aria-pressed="${bk.s==s.id}" onclick="bkSet('s',${s.id})"><span class="rd"></span><span class="nm"><b>${esc(s.name)}</b><small>${s.dur} min</small></span><span class="pr">${$m(s.price)}</span></button>`).join('')}</div>
+ <h2 class="lbl">¿Algo más?</h2><div class="list">${[['bd','Barba','Perfilado y arreglo'],['m','Mascarilla','Limpieza facial']].map(([k,n,d])=>PI.extras[n]==null?'':`<button class="opt" data-x="${k}" aria-pressed="${!!bk[k]}" onclick="bkSet('${k}',bk.${k}^1)"><span class="bx"></span><span class="nm"><b>${n}</b><small>${d} · +${(PI.xdur||{})[n]||''} min</small></span><span class="pr">+${$m(PI.extras[n])}</span></button>`).join('')}</div>`;
+const S2=()=>`<div class="list" role="group" aria-label="Barbero"><button class="opt" data-b="0" aria-pressed="${!bk.b}" onclick="bkSet('b',0)"><span class="av mono"><i class="a">A</i></span><span class="nm"><b>Sin preferencia</b><small>Te damos la primera hora libre</small></span></button>
+ ${PI.barbers.map(x=>`<button class="opt" data-b="${x.id}" aria-pressed="${bk.b==x.id}" onclick="bkSet('b',${x.id})"><span class="av">${ini(x.name)}</span><span class="nm"><b>${esc(x.name)}</b><small>Barbero</small></span></button>`).join('')}</div>`;
+const S3=()=>daysHTML(PI.days,bk.d,'bkDay',bk.b)+'<div id="slots"></div>';
+const S4=()=>`<div class="tkm">${ticket(bkT())}</div><div class="fm">
+ <label for="pn">Tu nombre</label><input id="pn" autocomplete="name" placeholder="Nombre y apellido" value="${esc(bk.n)}" oninput="bk.n=this.value">
+ <label for="pp">Celular</label><div class="tel"><span>+57</span><input id="pp" inputmode="tel" autocomplete="tel-national" placeholder="300 123 4567" value="${esc(bk.p)}" oninput="bk.p=this.value"></div>
+ <small class="hint">Te enviamos el recordatorio por WhatsApp.</small>
+ <input id="hp" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px">
+ <label class="ck"><input id="pc" type="checkbox"><span>Autorizo el tratamiento de mis datos según la <a href="#privacidad" target="_blank">Política de privacidad</a>, para gestionar mi cita y enviarme recordatorios.</span></label></div>`;
+function bkR(){const k=bk.step;
+ V(pubTop(`<button class="in" onclick="login()">Ingresar</button>`)+`<div class="bkw"><div>
+ <div class="prog" aria-hidden="true">${STEP.map((_,i)=>`<i class="${i<=k?'on':''}"></i>`).join('')}</div>
+ <div class="sh">${k?`<button class="bk-b" onclick="history.back()" aria-label="Paso anterior">‹</button>`:''}<div><small>Paso ${k+1} de 4</small><h1>${STEP[k]}</h1></div></div>
+ <div id="stp">${[S1,S2,S3,S4][k]()}</div></div><aside class="side">${ticket(bkT())}</aside></div>
+ <div class="dock"><div class="dk"></div><button class="go" id="next" onclick="${k==3?'T(book)':'bkNext()'}">${k==3?'Confirmar cita':'Continuar'}</button></div>
+ <p class="c foot"><small><a href="#privacidad" target="_blank">Política de privacidad</a></small></p>`);
+ bkUpd();if(k==2)T(bkDays)}
+function bkUpd(){const n=$('#next');if(!n)return;$('.dk').innerHTML=`<b>${$m(bkTot())}</b><small>${esc(bkWhat())} · ${bkDur()} min</small>`;$('.side').innerHTML=ticket(bkT());n.disabled=bk.step==2&&!bk.t}
+function bkGo(n){bk.step=n;history.pushState({bk:n},'');bkR();scrollTo(0,0)}
+function bkNext(){if(bk.step==0&&!bk.s)return toast('Elige un servicio');if(bk.step==2&&!bk.t)return toast('Elige una hora');bkGo(bk.step+1)}
+function bkSet(k,v){bk[k]=v;if(k!='t')bk.t=null;
+ if(k=='s')pressed('data-s',v);if(k=='bd'||k=='m')document.querySelector(`[data-x="${k}"]`).setAttribute('aria-pressed',String(!!v));
+ if(k=='b'){pressed('data-b',v);if(bk.d&&!isOpen(bk.d,v))bk.d=null;bkUpd();return setTimeout(()=>bkGo(2),160)}// elegir barbero avanza solo
+ if(k=='t'){pressed('data-slot',v);bkUpd();return setTimeout(()=>bk.step==2&&bk.t==v&&bkGo(3),220)}
+ bkUpd()}
+function bkDay(d){bk.d=d;bk.t=null;pressed('data-day',d);bkUpd();T(bkSlots)}
+async function bkDays(){if(!bk.d||!isOpen(bk.d,bk.b))bk.d=isOpen(today(),bk.b)?today():nextOpen(today(),PI.days,bk.b);if(!bk.d)return $('#slots').innerHTML=slotsHTML([]);
+ pressed('data-day',bk.d);document.querySelector(`[data-day="${bk.d}"]`)?.scrollIntoView({inline:'center',block:'nearest'});await bkSlots()}
+async function bkSlots(){const k=JSON.stringify([bk.b,bk.s,bk.d,bk.bd,bk.m]);bk.key=k;$('#slots').innerHTML='<div class="sk" style="height:150px"></div>';
+ const r=await api(`public/slots?barber=${bk.b}&date=${bk.d}&beard=${bk.bd}&mask=${bk.m}&service=${bk.s}`);if(bk.key!=k||!$('#slots'))return;
+ $('#slots').innerHTML=slotsHTML(r.slots,bk.t,'bkPick',nextOpen(bk.d,PI.days,bk.b),'bkDay')}
+function bkPick(t){bkSet('t',t)}
+addEventListener('popstate',e=>{if(bk&&$('.bkw')&&e.state&&e.state.bk!=null){bk.step=e.state.bk;bkR()}});
+async function book(){if(!bk.d||!bk.t)throw Error('Elige el día y la hora');const name=$('#pn').value.trim(),pp=$('#pp').value.replace(/\D/g,'');
+ if(name.length<2)throw Error('Escribe tu nombre');if(pp.length!=10&&!(pp.length==12&&pp.startsWith('57')))throw Error('Revisa tu celular: son 10 dígitos');if(!$('#pc').checked)throw Error('Marca la autorización de datos para continuar');
+ const px=pp.length==10?'57'+pp:pp,b=$('#next');b.disabled=true;b.textContent='Reservando…';
+ let r;try{r=await api('public/book','POST',{barber:bk.b,service_id:bk.s,beard:bk.bd,mask:bk.m,date:bk.d,time:bk.t,name,phone:pp,consent:1,hp:$('#hp').value})}
+ catch(e){b.disabled=false;b.textContent='Confirmar cita';if(/tomada/.test(e.message)){bk.t=null;toast(e.message,4000);return bkGo(2)}throw e}
+ const url=location.origin+'/#cita='+r.token;LB={...bkT(),bar:r.barber||bkBar(),dur:r.dur||bkDur(),url,k:r.token};bk=null;
+ V(pubTop()+`<div class="done"><h1>¡Listo, ${esc(name.split(' ')[0])}!</h1><p>Tu cita quedó reservada. Te esperamos.</p>${ticket({...LB,ok:1})}
+ <div class="acts"><button class="go" onclick="ics()">Agregar a mi calendario</button>
+ <a class="go alt" target="_blank" href="https://wa.me/${px}?text=${encodeURIComponent('Mi cita en ÁUREO, '+longD(LB.d)+' a las '+h12(LB.t)+'. Para cambiarla o cancelarla: '+url)}">Guardar el enlace en mi WhatsApp</a>
+ ${PI.wa?`<a class="go alt" target="_blank" href="https://wa.me/${PI.wa}?text=${encodeURIComponent('Hola, tengo una cita el '+longD(LB.d)+' a las '+h12(LB.t))}">Escribir a la barbería</a>`:''}</div>
+ <p class="note">Puedes cambiarla o cancelarla desde ese enlace hasta ${Math.round((PI.cancel||120)/6)/10} h antes.</p><p class="c"><button class="lnk" onclick="publicHome()">Hacer otra reserva</button></p></div>`);scrollTo(0,0)}
+function ics(){const o=LB,z=(d,t,m=0)=>new Date(Date.parse(d+'T'+t+':00Z')+(300+m)*6e4).toISOString().replace(/[-:]|\.\d+/g,''),e=s=>String(s).replace(/[\\,;]/g,'\\$&');
+ const s=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//AUREO//Reservas//ES','BEGIN:VEVENT','UID:'+o.k+'@aureo','DTSTAMP:'+new Date().toISOString().replace(/[-:]|\.\d+/g,''),'DTSTART:'+z(o.d,o.t),'DTEND:'+z(o.d,o.t,o.dur),
+  'SUMMARY:'+e('Cita en ÁUREO · '+o.what),'LOCATION:'+e(PI.biz.addr||'ÁUREO'),'DESCRIPTION:'+e('Con '+o.bar+'. Cambiar o cancelar: '+o.url),'BEGIN:VALARM','TRIGGER:-PT1H','ACTION:DISPLAY','DESCRIPTION:Cita en ÁUREO','END:VALARM','END:VEVENT','END:VCALENDAR'].join('\r\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s],{type:'text/calendar'}));a.download='cita-aureo.ics';a.click()}
 const qrCard=()=>`<div class="card"><h3>Código QR para clientes</h3><canvas id="qr" style="max-width:100%"></canvas><a id="qrd" class="go" download="aureo-qr.png" style="margin-top:8px">Descargar QR</a><small>Abre la página de reservas: ${location.origin}/</small></div>`;
 async function drawQR(){if(!window.QRCode)await new Promise((ok,no)=>{const e=document.createElement('script');e.src='https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js';e.onload=ok;e.onerror=no;document.head.append(e)}).catch(()=>{});
  if(window.QRCode&&$('#qr'))QRCode.toCanvas($('#qr'),location.origin+'/',{width:260,margin:2,color:{dark:'#1d1f21',light:'#f1eee4'}},()=>{$('#qrd').href=$('#qr').toDataURL()})}
 
-const wd=d=>new Date(d+'T00:00:00Z').toLocaleDateString('es-CO',{weekday:'short',timeZone:'UTC'}),hd=()=>{$('#nav').innerHTML='';$('header').hidden=true};
+const wd=d=>new Date(d+'T00:00:00Z').toLocaleDateString('es-CO',{weekday:'short',timeZone:'UTC'}),hd=()=>{$('#nav').innerHTML='';$('header').hidden=true;document.body.classList.add('pub')};
 async function policy(){hd();PI=PI||await api('public/info');const b=PI.biz,n=esc(b.name||'ÁUREO');
  V(`<div class="ph">${LOGO}<button class="in" onclick="location.hash='';publicHome()">Volver</button></div><div class="card" style="line-height:1.6;font-size:14px"><h3>Política de tratamiento de datos personales</h3>
  <p><b>Responsable:</b> ${n}${b.nit?' · NIT '+esc(b.nit):''}${b.addr?' · '+esc(b.addr):''}${b.email?' · '+esc(b.email):''}${b.phone?' · '+esc(b.phone):''}.</p>
@@ -168,17 +283,22 @@ async function policy(){hd();PI=PI||await api('public/info');const b=PI.biz,n=es
  <p><b>Dónde se guardan:</b> en servicios tecnológicos de terceros (alojamiento, base de datos en la nube y hojas de cálculo) que pueden operar fuera de Colombia. Solo accede el personal autorizado, con usuario y clave.</p>
  <p><b>Conservación:</b> mientras seas cliente o hasta que pidas eliminarlos.</p><small>Versión 1</small></div>`)}
 let RS;
-async function manage(t){hd();V('<div class="sk"></div>');const top=`<div class="ph">${LOGO}</div>`;let a;
- try{a=await api('public/appt?t='+encodeURIComponent(t));PI=PI||await api('public/info')}catch(e){return V(top+`<div class="card">${esc(e.message)}</div>`)}
- RS={t,d:null,h:null};
- V(top+`<div class="hero"><span class="pill">${a.status=='pendiente'?'Tu cita':'Cita '+esc(a.status)}</span><div class="big" style="font-size:28px">${dm(a.date)} · ${a.time}</div><small>Con ${esc(a.barber)} · ${esc(a.what)}</small></div>`+(a.status!='pendiente'?'':a.canChange?
- `<div class="card"><h3>Reagendar</h3><div class="dayrow">${[...Array(a.days+1)].map((_,i)=>{const d=addD(today(),i);return`<button class="tile" data-rd="${d}" onclick="T(()=>rsDay('${d}'))"><b>${wd(d)}</b><small>${dm(d)}</small></button>`}).join('')}</div><div class="hrs" id="rhr"><small>Elige un día para ver las horas libres</small></div><button class="go" style="margin-top:10px" onclick="T(rsGo)">Confirmar nuevo horario</button></div><div class="card"><button onclick="T(rsCancel)">Cancelar mi cita</button></div>`
- :`<div class="card"><p>Ya no se puede cambiar en línea (faltan menos de ${Math.round(a.cancel_min/60*10)/10} h). Escríbenos por WhatsApp.</p>${PI.wa?`<a class="go" href="https://wa.me/${PI.wa}">Escribir por WhatsApp</a>`:''}</div>`))}
-async function rsDay(d){RS.d=d;RS.h=null;document.querySelectorAll('[data-rd]').forEach(e=>e.classList.toggle('on',e.dataset.rd==d));$('#rhr').innerHTML='<small>Buscando horas…</small>';
+async function manage(t){hd();V('<div class="sk"></div><div class="sk"></div>');let a;
+ try{[a]=await Promise.all([api('public/appt?t='+encodeURIComponent(t)),PI?0:api('public/info').then(x=>PI=x)])}catch(e){return V(pubTop()+`<div class="empty"><b>${esc(e.message)}</b><a class="in" href="/">Reservar una cita</a></div>`)}
+ RS={t,a,d:null,h:null};const p=a.status=='pendiente';
+ V(pubTop(`<a class="in" href="/" onclick="location.hash='';">Nueva reserva</a>`)+`<div class="done"><h1>${p?'Tu cita':'Cita '+esc(a.status)}</h1>
+ ${ticket({d:a.date,t:a.time,what:a.what,bar:a.barber,dur:a.dur,lbl:p?'Reservada':esc(a.status[0].toUpperCase()+a.status.slice(1))})}
+ ${!p?'':a.canChange?`<div class="acts"><button class="go" onclick="rsOpen()">Cambiar día u hora</button><button class="ghost" onclick="T(rsCancel)">Cancelar mi cita</button></div><div id="rs"></div>`
+ :`<p class="note">Faltan menos de ${Math.round(a.cancel_min/6)/10} h: para cambiarla escríbenos.</p>${PI.wa?`<div class="acts"><a class="go" target="_blank" href="https://wa.me/${PI.wa}">Escribir por WhatsApp</a></div>`:''}`}</div>`)}
+function rsOpen(){$('.done .acts').hidden=true;$('#rs').innerHTML=`<h2 class="lbl" style="margin-top:22px">Elige el nuevo horario</h2>${daysHTML(RS.a.days,null,'rsDay',RS.a.bid)}<div id="rhr"></div>
+ <div class="acts"><button class="go" id="rsok" disabled onclick="T(rsGo)">Confirmar nuevo horario</button><button class="lnk" onclick="manage(RS.t)">Dejarla como está</button></div>`;
+ const d=isOpen(today(),RS.a.bid)?today():nextOpen(today(),RS.a.days,RS.a.bid);if(d)T(()=>rsDay(d))}
+async function rsDay(d){RS.d=d;RS.h=null;$('#rsok').disabled=true;pressed('data-day',d);$('#rhr').innerHTML='<div class="sk" style="height:150px"></div>';
  const r=await api(`public/slots?t=${encodeURIComponent(RS.t)}&date=${d}`);if(RS.d!=d)return;
- $('#rhr').innerHTML=r.slots.map(x=>`<button class="tile" onclick="RS.h='${x}';document.querySelectorAll('#rhr .tile').forEach(e=>e.classList.toggle('on',e.textContent=='${x}'))">${x}</button>`).join('')||'<small>Sin horas libres ese día</small>'}
-async function rsGo(){if(!RS.d||!RS.h)throw Error('Elige el día y la hora');await api('public/resched','POST',{t:RS.t,date:RS.d,time:RS.h});toast('Cita reagendada');manage(RS.t)}
-async function rsCancel(){if(!confirm('¿Cancelar tu cita?'))return;await api('public/cancel','POST',{t:RS.t});toast('Cita cancelada');manage(RS.t)}
+ $('#rhr').innerHTML=slotsHTML(r.slots,null,'rsPick',nextOpen(d,RS.a.days,RS.a.bid),'rsDay')}
+function rsPick(t){RS.h=t;pressed('data-slot',t);$('#rsok').disabled=false;$('#rsok').textContent='Cambiar a '+wd(RS.d).replace('.','')+' '+dm(RS.d)+' · '+h12(t)}
+async function rsGo(){if(!RS.d||!RS.h)throw Error('Elige el día y la hora');await api('public/resched','POST',{t:RS.t,date:RS.d,time:RS.h});toast('Listo, cambiamos tu cita');manage(RS.t)}
+async function rsCancel(){if(!confirm('¿Seguro que quieres cancelar tu cita?'))return;await api('public/cancel','POST',{t:RS.t});toast('Cita cancelada');manage(RS.t)}
 const lunchUI=a=>`<h3 style="margin-top:14px">Almuerzo (se bloquea cada día)</h3><div class="row"><input id="lu" type="time" aria-label="Hora de almuerzo" value="${a?'':(C.barbers.find(b=>b.id==U.id)?.lunch||'')}"><button onclick="T(saveLunch)">Guardar almuerzo</button></div><small>Vacío = sin almuerzo en las reservas.</small>`;
 async function saveLunch(){await api('lunch','PUT',{barber_id:$('#vb')?.value,lunch:$('#lu').value});C=await api('catalog');toast('Almuerzo guardado')}
 async function delC(id){if(!confirm('¿Eliminar este cliente y sus datos personales? Sus cortes seguirán en los reportes sin nombre.'))return;await api('clients/'+id,'DELETE');toast('Cliente eliminado');clientes()}
