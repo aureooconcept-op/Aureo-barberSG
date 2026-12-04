@@ -51,6 +51,9 @@ const migrate = async S => {
   if (!(await has('users', 'lunch'))) st.push('ALTER TABLE users ADD COLUMN lunch TEXT');
   if (!(await has('clients', 'consent_at'))) st.push('ALTER TABLE clients ADD COLUMN consent_at TEXT', 'ALTER TABLE clients ADD COLUMN consent_v INT');
   if (!(await has('appointments', 'token'))) st.push('ALTER TABLE appointments ADD COLUMN token TEXT', "UPDATE appointments SET token=lower(hex(randomblob(12)))", 'CREATE UNIQUE INDEX IF NOT EXISTS i_tok ON appointments(token)');
+  if (!has('appointments', 'svc')) st.push('ALTER TABLE appointments ADD COLUMN svc INT', 'ALTER TABLE appointments ADD COLUMN beard INT DEFAULT 0', 'ALTER TABLE appointments ADD COLUMN mask INT DEFAULT 0');
+  if (!has('cuts', 'appt_id')) st.push('ALTER TABLE cuts ADD COLUMN appt_id INT');
+  if (!has('users', 'must_change')) st.push('ALTER TABLE users ADD COLUMN must_change INT DEFAULT 0');
   if (!S.has('settings')) st.push('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT)');
   // Índices para las consultas frecuentes (semana por barbero, clientes, agenda)
   for (const [n, d] of [['i_cuts_b', 'cuts(barber_id,created_at)'], ['i_cuts_c', 'cuts(client_id)'], ['i_sales_b', 'sales(barber_id,created_at)'], ['i_ap', 'appointments(barber_id,starts_at)'], ['i_ap_c', 'appointments(client_id)']])
@@ -72,7 +75,7 @@ const me = async q => {
   const [id, exp, s] = t.split('.');
   if (!s || s !== sig(id + '.' + exp) || +exp < Date.now()) return;
   const c = UC.get(id); if (c && c.t > Date.now()) return c.u;
-  const u = await one('SELECT id,name,role FROM users WHERE id=? AND active=1', [id]);
+  const u = await one('SELECT id,name,role,must_change FROM users WHERE id=? AND active=1', [id]);
   if (u) UC.set(id, { u, t: Date.now() + 6e4 }); return u;
 };
 const auth = (q, r, n) => me(q).then(u => (q.u = u) ? n() : r.status(401).set('Set-Cookie', 's=; Secure; SameSite=Strict; Path=/; Max-Age=0').json({ error: 'No autorizado' }), e => r.status(500).json({ error: e.message }));
@@ -92,9 +95,18 @@ app.post('/api/login', A(async (q, r) => {
   const u = await one('SELECT * FROM users WHERE username=? AND active=1', [String(q.body.username || '').trim().toLowerCase()]);
   const ok = u && cr.timingSafeEqual(Buffer.from(hash(String(q.body.password || ''), u.pass.split(':')[0])), Buffer.from(u.pass));
   if (!ok) return r.status(401).json({ error: 'Usuario o clave incorrectos' });
+  if (String(q.body.password) == DEF_PASS && !u.must_change) await db.execute({ sql: 'UPDATE users SET must_change=1 WHERE id=?', args: [u.id] }); // clave inicial: obliga a cambiarla
+  UC.delete(String(u.id));
   const b = u.id + '.' + (Date.now() + 30 * 864e5);
   r.setHeader('Set-Cookie', [`t=${b}.${sig(b)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=2592000`, HINT]);
   r.json({ id: u.id, name: u.name, role: u.role });
+}));
+const DEF_PASS = 'cambiar123';
+app.put('/api/password', auth, A(async (q, r) => { // cada usuario cambia su propia clave
+  const u = await one('SELECT pass FROM users WHERE id=?', [q.u.id]), cur = String(q.body.current || ''), nw = String(q.body.password || '');
+  if (!cr.timingSafeEqual(Buffer.from(hash(cur, u.pass.split(':')[0])), Buffer.from(u.pass))) return r.status(400).json({ error: 'La clave actual no es correcta' });
+  if (nw.length < 6 || nw == DEF_PASS) return r.status(400).json({ error: 'La clave nueva debe tener al menos 6 caracteres y no puede ser la inicial' });
+  await db.execute({ sql: 'UPDATE users SET pass=?,must_change=0 WHERE id=?', args: [hash(nw), q.u.id] }); UC.delete(String(q.u.id)); r.json({ ok: 1 });
 }));
 app.post('/api/logout', (q, r) => { r.setHeader('Set-Cookie', ['t=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0', 's=; Secure; SameSite=Strict; Path=/; Max-Age=0']); r.json({}); });
 app.get('/api/me', auth, (q, r) => r.json(q.u));
@@ -135,7 +147,9 @@ app.get('/api/sheets-test', auth, adm, A(async (q, r) => {
 
 // ---- Registro de cortes y ventas ----
 const client = async (n, p) => {
-  p = String(p || '').replace(/\D/g, ''); if (!p) return null; if (p.length == 10) p = '57' + p;
+  p = String(p || '').replace(/\D/g, '');
+  if (!p) return n ? Number((await db.execute({ sql: 'INSERT INTO clients(name) VALUES(?)', args: [n] })).lastInsertRowid) : null; // solo nombre, sin celular
+  if (p.length == 10) p = '57' + p;
   const had = await one('SELECT id FROM clients WHERE phone=?', [p]);
   await db.execute({ sql: "INSERT INTO clients(name,phone) VALUES(?,?) ON CONFLICT(phone) DO UPDATE SET name=COALESCE(NULLIF(excluded.name,''),name)", args: [n || '', p] });
   if (!had) await mirror('Clientes', [ts(), n || '', p]);
@@ -146,7 +160,17 @@ app.post('/api/cuts', auth, A(async (q, r) => {
   const b = q.body, cat = await catalog(), s = cat.services.find(x => x.id == b.service_id && x.kind == 'corte' && x.active);
   if (!s) return r.status(400).json({ error: 'Servicio inválido' });
   const ex = n => cat.services.find(x => x.kind == 'extra' && x.name == n)?.price || 0;
-  const price = s.price + (b.beard ? ex('Barba') : 0) + (b.mask ? ex('Mascarilla') : 0), bid = isA(q) ? (+b.barber_id || q.u.id) : q.u.id, p = phone(b.phone); // precio calculado en servidor
+  const price = s.price + (b.beard ? ex('Barba') : 0) + (b.mask ? ex('Mascarilla') : 0), bid = isA(q) ? (+b.barber_id || q.u.id) : q.u.id; // precio calculado en servidor
+  if (b.appt_id) { // "Atender": el cliente sale de la cita y la cita queda atendida
+    const ap = await one("SELECT a.id,a.client_id,c.name,c.phone FROM appointments a LEFT JOIN clients c ON c.id=a.client_id WHERE a.id=? AND a.status='pendiente' AND (?=1 OR a.barber_id=?)", [b.appt_id, isA(q), q.u.id]);
+    if (!ap) return r.status(400).json({ error: 'La cita ya no está pendiente' });
+    const res = await db.batch([{ sql: 'INSERT INTO cuts(barber_id,client_id,service_id,beard,mask,price,appt_id) VALUES(?,?,?,?,?,?,?)', args: [bid, ap.client_id, s.id, b.beard ? 1 : 0, b.mask ? 1 : 0, price, ap.id] },
+      { sql: "UPDATE appointments SET status='atendida' WHERE id=?", args: [ap.id] }], 'write');
+    const id = Number(res[0].lastInsertRowid);
+    mirror('Cortes', [ts(), id, cat.barbers.find(x => x.id == bid)?.name || '', ap.name || '', ap.phone || '', s.name, b.beard ? 'Sí' : 'No', b.mask ? 'Sí' : 'No', price]);
+    return r.json({ id, price });
+  }
+  const p = phone(b.phone);
   if (p && !b.consent) return r.status(400).json({ error: 'Falta la autorización del cliente para guardar sus datos' });
   const ins = { sql: 'INSERT INTO cuts(barber_id,client_id,service_id,beard,mask,price) VALUES(?,(SELECT id FROM clients WHERE phone=?),?,?,?,?)', args: [bid, p, s.id, b.beard ? 1 : 0, b.mask ? 1 : 0, price] };
   const res = await db.batch(p ? [{ sql: 'SELECT id FROM clients WHERE phone=?', args: [p] },
@@ -164,6 +188,38 @@ app.post('/api/sales', auth, A(async (q, r) => {
   mirror('Ventas', [ts(), id, cat.barbers.find(x => x.id == bid)?.name || '', p.name, n, p.price, p.price * n]);
   r.json({ id, total: p.price * n });
 }));
+
+// ---- Deshacer un registro: el barbero solo los suyos del día; el administrador cualquiera ----
+for (const [t, tab] of [['cuts', 'Cortes'], ['sales', 'Ventas']]) app.delete(`/api/${t}/:id`, auth, A(async (q, r) => {
+  const x = await one(`SELECT * FROM ${t} WHERE id=? AND (?=1 OR (barber_id=? AND substr(created_at,1,10)=?))`, [q.params.id, isA(q), q.u.id, today()]);
+  if (!x) return r.status(403).json({ error: 'Solo puedes deshacer tus registros de hoy. Pide al administrador corregirlo.' });
+  await db.batch([{ sql: `DELETE FROM ${t} WHERE id=?`, args: [x.id] }, ...(x.appt_id ? [{ sql: "UPDATE appointments SET status='pendiente' WHERE id=? AND status='atendida'", args: [x.appt_id] }] : [])], 'write');
+  mirror(tab, [ts(), x.id, 'ANULADO por ' + q.u.name, '', '', '', '', '', -(x.price ?? x.total)]); r.json({ ok: 1 });
+}));
+app.put('/api/appointments/:id', auth, A(async (q, r) => { // atendida / no vino / volver a pendiente
+  const s = q.body.status; if (!['pendiente', 'atendida', 'no_vino'].includes(s)) return r.status(400).json({ error: 'Estado inválido' });
+  const i = await db.execute({ sql: "UPDATE appointments SET status=? WHERE id=? AND status!='cancelada' AND (?=1 OR barber_id=?)", args: [s, q.params.id, isA(q), q.u.id] });
+  r.json({ ok: i.rowsAffected });
+}));
+// Todo lo de un día en una consulta: registros, citas, totales por barbero y comparación semanal
+app.get('/api/day', auth, A(async (q, r) => {
+  const d = /^\d{4}-\d\d-\d\d$/.test(q.query.date || '') ? q.query.date : today(), u = isA(q) ? null : q.u.id, p = { f: d + ' 00:00:00', t: d + ' 23:59:59', u };
+  const ws = mon(d), wp = { f: ws + ' 00:00:00', t: d + ' 23:59:59', pf: addD(ws, -7) + ' 00:00:00', pt: addD(d, -7) + ' 23:59:59', u };
+  const [cuts, sales, appts, wk] = await Promise.all([
+    Q(`SELECT c.id,substr(c.created_at,12,5) t,c.barber_id bid,u.name barber,s.name service,c.beard,c.mask,c.price,cl.name client,c.appt_id FROM cuts c JOIN users u ON u.id=c.barber_id JOIN services s ON s.id=c.service_id LEFT JOIN clients cl ON cl.id=c.client_id WHERE c.created_at BETWEEN :f AND :t AND (:u IS NULL OR c.barber_id=:u) ORDER BY c.id DESC`, p),
+    Q(`SELECT x.id,substr(x.created_at,12,5) t,x.barber_id bid,u.name barber,pr.name product,x.qty,x.total FROM sales x JOIN users u ON u.id=x.barber_id JOIN products pr ON pr.id=x.product_id WHERE x.created_at BETWEEN :f AND :t AND (:u IS NULL OR x.barber_id=:u) ORDER BY x.id DESC`, p),
+    Q(`SELECT a.id,a.starts_at,COALESCE(a.dur,30) dur,a.status,a.notes,a.token,a.barber_id bid,u.name barber,c.name client,c.phone,a.svc,a.beard,a.mask FROM appointments a JOIN users u ON u.id=a.barber_id LEFT JOIN clients c ON c.id=a.client_id WHERE substr(a.starts_at,1,10)=? AND a.status!='cancelada' AND (?=1 OR a.barber_id=?) ORDER BY a.starts_at`, [d, isA(q), q.u.id]),
+    one(`SELECT (SELECT COALESCE(SUM(price),0) FROM cuts WHERE created_at BETWEEN :f AND :t AND (:u IS NULL OR barber_id=:u))+(SELECT COALESCE(SUM(total),0) FROM sales WHERE created_at BETWEEN :f AND :t AND (:u IS NULL OR barber_id=:u)) cur,
+      (SELECT COALESCE(SUM(price),0) FROM cuts WHERE created_at BETWEEN :pf AND :pt AND (:u IS NULL OR barber_id=:u))+(SELECT COALESCE(SUM(total),0) FROM sales WHERE created_at BETWEEN :pf AND :pt AND (:u IS NULL OR barber_id=:u)) prev`, wp)]);
+  r.json({ date: d, cuts, sales, appts, wk });
+}));
+app.get('/api/clients/:id', auth, adm, A(async (q, r) => {
+  const [c, cuts, appts] = await Promise.all([one('SELECT * FROM clients WHERE id=?', [q.params.id]),
+    Q('SELECT c.created_at,s.name service,c.beard,c.mask,c.price,u.name barber FROM cuts c JOIN services s ON s.id=c.service_id JOIN users u ON u.id=c.barber_id WHERE c.client_id=? ORDER BY c.id DESC LIMIT 50', [q.params.id]),
+    Q("SELECT a.starts_at,a.status,u.name barber FROM appointments a JOIN users u ON u.id=a.barber_id WHERE a.client_id=? ORDER BY a.starts_at DESC LIMIT 20", [q.params.id])]);
+  if (!c) return r.status(404).json({ error: 'Cliente no encontrado' }); r.json({ ...c, cuts, appts });
+}));
+app.get('/api/users', auth, adm, A(async (q, r) => r.json(await Q('SELECT id,name,username,role,active FROM users ORDER BY role,name'))));
 
 // ---- Reportes y proyecciones (barbero: solo lo suyo) ----
 const fit = y => { // regresión lineal simple sobre valores mensuales
@@ -274,8 +330,8 @@ app.post('/api/public/book', A(async (q, r) => {
   for (const x of c.barbers.filter(x => !+b.barber || x.id == +b.barber)) if ((await freeSlots(x, b.date, d, g)).includes(t)) free.push(x);
   const cid = await client(name, p), what = s.name + (b.beard ? ' + barba' : '') + (b.mask ? ' + mascarilla' : ''), token = cr.randomBytes(12).toString('base64url');
   for (const x of free) { // el INSERT condicional evita que dos clientes tomen la misma hora
-    const i = await db.execute({ sql: `INSERT INTO appointments(barber_id,client_id,starts_at,dur,notes,token) SELECT :b,:c,:s,:d,:n,:k WHERE NOT EXISTS(SELECT 1 FROM appointments a WHERE a.barber_id=:b AND a.status='pendiente' AND datetime(a.starts_at)<datetime(:e) AND datetime(a.starts_at,'+'||COALESCE(a.dur,30)||' minutes')>datetime(:s))`,
-      args: { b: x.id, c: cid, s: start, d, n: 'Web · ' + what, k: token, e: b.date + 'T' + fm(t + d) } });
+    const i = await db.execute({ sql: `INSERT INTO appointments(barber_id,client_id,starts_at,dur,notes,token,svc,beard,mask) SELECT :b,:c,:s,:d,:n,:k,:sv,:bd,:m WHERE NOT EXISTS(SELECT 1 FROM appointments a WHERE a.barber_id=:b AND a.status='pendiente' AND datetime(a.starts_at)<datetime(:e) AND datetime(a.starts_at,'+'||COALESCE(a.dur,30)||' minutes')>datetime(:s))`,
+      args: { b: x.id, c: cid, s: start, d, n: 'Web · ' + what, k: token, sv: s.id, bd: b.beard ? 1 : 0, m: b.mask ? 1 : 0, e: b.date + 'T' + fm(t + d) } });
     if (i.rowsAffected) {
       await db.execute({ sql: 'UPDATE clients SET consent_at=COALESCE(consent_at,?),consent_v=COALESCE(consent_v,?) WHERE id=?', args: [ts(), POL_V, cid] }); // constancia de la autorización
       mirror('Citas', [ts(), b.date + ' ' + b.time, x.name, name, p, what]); return r.json({ ok: 1, barber: x.name, dur: d, token });
@@ -318,9 +374,12 @@ app.get('/api/appointments', auth, A(async (q, r) => r.json(await Q(
   `SELECT a.id,a.starts_at,a.notes,a.dur,a.token,a.status,u.name barber,c.name client,c.phone FROM appointments a JOIN users u ON u.id=a.barber_id LEFT JOIN clients c ON c.id=a.client_id
    WHERE a.starts_at>=? AND a.status='pendiente' AND (?=1 OR a.barber_id=?) ORDER BY a.starts_at`, [q.query.from || '', isA(q), q.u.id]))));
 app.post('/api/appointments', auth, A(async (q, r) => {
-  const b = q.body, bar = isA(q) ? +b.barber_id : q.u.id;
-  if (!bar || !b.starts_at) return r.status(400).json({ error: 'Falta barbero o fecha' });
-  await db.execute({ sql: 'INSERT INTO appointments(barber_id,client_id,starts_at,token) VALUES(?,?,?,?)', args: [bar, await client(b.name, b.phone), b.starts_at, cr.randomBytes(12).toString('base64url')] });
+  const b = q.body, bar = isA(q) ? +b.barber_id : q.u.id, c = await catalog(), s = c.services.find(x => x.id == b.service_id && x.kind == 'corte');
+  if (!bar || !s || !/^\d{4}-\d\d-\d\d$/.test(b.date || '') || !/^\d\d:\d\d$/.test(b.time || '')) return r.status(400).json({ error: 'Elige barbero, servicio, día y hora' });
+  const d = svcDur(c, s, +b.beard, +b.mask), st = b.date + 'T' + b.time, what = s.name + (b.beard ? ' + barba' : '') + (b.mask ? ' + mascarilla' : '');
+  const i = await db.execute({ sql: `INSERT INTO appointments(barber_id,client_id,starts_at,dur,notes,token,svc,beard,mask) SELECT :b,:c,:s,:d,:n,:k,:sv,:bd,:m WHERE NOT EXISTS(SELECT 1 FROM appointments a WHERE a.barber_id=:b AND a.status='pendiente' AND datetime(a.starts_at)<datetime(:e) AND datetime(a.starts_at,'+'||COALESCE(a.dur,30)||' minutes')>datetime(:s))`,
+    args: { b: bar, c: await client(String(b.name || '').trim().slice(0, 60), b.phone), s: st, d, n: 'Equipo · ' + what, k: cr.randomBytes(12).toString('base64url'), sv: s.id, bd: b.beard ? 1 : 0, m: b.mask ? 1 : 0, e: b.date + 'T' + fm(hm(b.time) + d) } });
+  if (!i.rowsAffected) return r.status(409).json({ error: 'Ese horario se cruza con otra cita del barbero' });
   r.json({ ok: 1 });
 }));
 app.delete('/api/appointments/:id', auth, A(async (q, r) => {
@@ -337,8 +396,8 @@ app.put('/api/availability', auth, adm, A(async (q, r) => {
 app.post('/api/users', auth, adm, A(async (q, r) => {
   const b = q.body, un = String(b.username || '').trim().toLowerCase(); if (!un || !b.name) return r.status(400).json({ error: 'Falta nombre o usuario' });
   const e = await one('SELECT id FROM users WHERE username=?', [un]);
-  if (e) await db.execute({ sql: 'UPDATE users SET name=?,role=?,active=?' + (b.password ? ',pass=?' : '') + ' WHERE id=?', args: [b.name, b.role, b.active ? 1 : 0, ...(b.password ? [hash(b.password)] : []), e.id] });
-  else await db.execute({ sql: 'INSERT INTO users(name,username,pass,role) VALUES(?,?,?,?)', args: [b.name, un, hash(b.password || 'cambiar123'), b.role] });
+  if (e) await db.execute({ sql: 'UPDATE users SET name=?,role=?,active=?' + (b.password ? ',pass=?,must_change=1' : '') + ' WHERE id=?', args: [b.name, b.role, b.active ? 1 : 0, ...(b.password ? [hash(b.password)] : []), e.id] });
+  else await db.execute({ sql: 'INSERT INTO users(name,username,pass,role,must_change) VALUES(?,?,?,?,1)', args: [b.name, un, hash(b.password || DEF_PASS), b.role] });
   CAT = null; UC.clear(); r.json({ ok: 1 });
 }));
 
