@@ -57,6 +57,9 @@ const migrate = async S => {
   if (!has('cuts', 'pay')) st.push("ALTER TABLE cuts ADD COLUMN pay TEXT DEFAULT 'efectivo'", "ALTER TABLE sales ADD COLUMN pay TEXT DEFAULT 'efectivo'");
   if (!S.has('timeoff')) st.push('CREATE TABLE IF NOT EXISTS timeoff(id INTEGER PRIMARY KEY,barber_id INT,date TEXT,start TEXT,"end" TEXT,note TEXT,by INT)', 'CREATE INDEX IF NOT EXISTS i_off ON timeoff(date)');
   if (!S.has('payouts')) st.push('CREATE TABLE IF NOT EXISTS payouts(id INTEGER PRIMARY KEY,barber_id INT,week TEXT,amount REAL,paid_at TEXT,by INT,UNIQUE(barber_id,week))');
+  if (!has('users', 'cal_token')) st.push('ALTER TABLE users ADD COLUMN cal_token TEXT', 'ALTER TABLE users ADD COLUMN ext_url TEXT', 'ALTER TABLE users ADD COLUMN ext_at INT', 'ALTER TABLE users ADD COLUMN ext_err TEXT');
+  if (!S.has('push_subs')) st.push('CREATE TABLE IF NOT EXISTS push_subs(id INTEGER PRIMARY KEY,user_id INT,endpoint TEXT UNIQUE,p256dh TEXT,auth TEXT,created_at TEXT)');
+  if (!S.has('ext_busy')) st.push('CREATE TABLE IF NOT EXISTS ext_busy(barber_id INT,s TEXT,e TEXT)', 'CREATE INDEX IF NOT EXISTS i_ext ON ext_busy(barber_id,s)');
   if (!S.has('settings')) st.push('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT)');
   // Índices para las consultas frecuentes (semana por barbero, clientes, agenda)
   for (const [n, d] of [['i_cuts_b', 'cuts(barber_id,created_at)'], ['i_cuts_c', 'cuts(client_id)'], ['i_sales_b', 'sales(barber_id,created_at)'], ['i_ap', 'appointments(barber_id,starts_at)'], ['i_ap_c', 'appointments(client_id)']])
@@ -209,13 +212,14 @@ app.put('/api/appointments/:id', auth, A(async (q, r) => { // atendida / no vino
 app.get('/api/day', auth, A(async (q, r) => {
   const d = /^\d{4}-\d\d-\d\d$/.test(q.query.date || '') ? q.query.date : today(), u = isA(q) ? null : q.u.id, p = { f: d + ' 00:00:00', t: d + ' 23:59:59', u };
   const ws = mon(d), wp = { f: ws + ' 00:00:00', t: d + ' 23:59:59', pf: addD(ws, -7) + ' 00:00:00', pt: addD(d, -7) + ' 23:59:59', u };
-  const [cuts, sales, appts, wk] = await Promise.all([
+  const [cuts, sales, busy, appts, wk] = await Promise.all([
     Q(`SELECT c.id,c.pay,substr(c.created_at,12,5) t,c.barber_id bid,u.name barber,s.name service,c.beard,c.mask,c.price,cl.name client,c.appt_id FROM cuts c JOIN users u ON u.id=c.barber_id JOIN services s ON s.id=c.service_id LEFT JOIN clients cl ON cl.id=c.client_id WHERE c.created_at BETWEEN :f AND :t AND (:u IS NULL OR c.barber_id=:u) ORDER BY c.id DESC`, p),
     Q(`SELECT x.id,x.pay,substr(x.created_at,12,5) t,x.barber_id bid,u.name barber,pr.name product,x.qty,x.total FROM sales x JOIN users u ON u.id=x.barber_id JOIN products pr ON pr.id=x.product_id WHERE x.created_at BETWEEN :f AND :t AND (:u IS NULL OR x.barber_id=:u) ORDER BY x.id DESC`, p),
+    Q("SELECT e.barber_id bid,u.name barber,e.s,e.e FROM ext_busy e JOIN users u ON u.id=e.barber_id WHERE e.s<? AND e.e>? AND (?=1 OR e.barber_id=?) ORDER BY e.s", [d + 'T24:00', d + 'T00:00', isA(q), q.u.id]),
     Q(`SELECT a.id,a.starts_at,COALESCE(a.dur,30) dur,a.status,a.notes,a.token,a.barber_id bid,u.name barber,c.name client,c.phone,a.svc,a.beard,a.mask FROM appointments a JOIN users u ON u.id=a.barber_id LEFT JOIN clients c ON c.id=a.client_id WHERE substr(a.starts_at,1,10)=? AND a.status!='cancelada' AND (?=1 OR a.barber_id=?) ORDER BY a.starts_at`, [d, isA(q), q.u.id]),
     one(`SELECT (SELECT COALESCE(SUM(price),0) FROM cuts WHERE created_at BETWEEN :f AND :t AND (:u IS NULL OR barber_id=:u))+(SELECT COALESCE(SUM(total),0) FROM sales WHERE created_at BETWEEN :f AND :t AND (:u IS NULL OR barber_id=:u)) cur,
       (SELECT COALESCE(SUM(price),0) FROM cuts WHERE created_at BETWEEN :pf AND :pt AND (:u IS NULL OR barber_id=:u))+(SELECT COALESCE(SUM(total),0) FROM sales WHERE created_at BETWEEN :pf AND :pt AND (:u IS NULL OR barber_id=:u)) prev`, wp)]);
-  r.json({ date: d, cuts, sales, appts, wk });
+  r.json({ date: d, cuts, sales, appts, busy, wk });
 }));
 app.get('/api/clients/:id', auth, adm, A(async (q, r) => {
   const [c, cuts, appts] = await Promise.all([one('SELECT * FROM clients WHERE id=?', [q.params.id]),
@@ -332,11 +336,12 @@ const inRange = (d, g) => /^\d{4}-\d\d-\d\d$/.test(d || '') && d >= today() && d
 const minsTo = st => (Date.parse(st + ':00Z') - (Date.now() - 5 * 36e5)) / 6e4;
 async function freeSlots(b, date, d, g, skip = 0) { // b = {id, lunch}; skip = cita que se está moviendo
   const wd = new Date(date + 'T00:00:00Z').getUTCDay();
-  const [av, off, ap] = await Promise.all([Q('SELECT start,"end" AS e FROM availability WHERE barber_id=? AND weekday=?', [b.id, wd]), offOf(b.id, date),
-    Q("SELECT starts_at,COALESCE(dur,30) dur FROM appointments WHERE barber_id=? AND status='pendiente' AND substr(starts_at,1,10)=? AND id!=?", [b.id, date, skip])]);
+  const [av, off, ap, ext] = await Promise.all([Q('SELECT start,"end" AS e FROM availability WHERE barber_id=? AND weekday=?', [b.id, wd]), offOf(b.id, date),
+    Q("SELECT starts_at,COALESCE(dur,30) dur FROM appointments WHERE barber_id=? AND status='pendiente' AND substr(starts_at,1,10)=? AND id!=?", [b.id, date, skip]), extBusy(b.id, date)]);
   if (off.some(o => !o.start)) return []; // día bloqueado completo
   const busy = ap.map(a => { const t = hm(a.starts_at.slice(11, 16)); return [t, t + a.dur]; }), n = new Date(Date.now() - 5 * 36e5), out = [];
   for (const o of off) busy.push([hm(o.start), hm(o.e)]);
+  busy.push(...ext); // eventos del calendario personal
   if (b.lunch) busy.push([hm(b.lunch), hm(b.lunch) + g.lunch_min]); // almuerzo bloqueado todos los días
   const min = date == today() ? n.getUTCHours() * 60 + n.getUTCMinutes() + g.notice_min : -1;
   const step = Math.max(5, g.slot_min || 30); // nunca 0: evita un ciclo sin fin
@@ -376,7 +381,8 @@ app.post('/api/public/book', A(async (q, r) => {
       args: { b: x.id, c: cid, s: start, d, n: 'Web · ' + what, k: token, sv: s.id, bd: b.beard ? 1 : 0, m: b.mask ? 1 : 0, e: b.date + 'T' + fm(t + d) } });
     if (i.rowsAffected) {
       await db.execute({ sql: 'UPDATE clients SET consent_at=COALESCE(consent_at,?),consent_v=COALESCE(consent_v,?) WHERE id=?', args: [ts(), POL_V, cid] }); // constancia de la autorización
-      mirror('Citas', [ts(), b.date + ' ' + b.time, x.name, name, p, what]); return r.json({ ok: 1, barber: x.name, dur: d, token });
+      mirror('Citas', [ts(), b.date + ' ' + b.time, x.name, name, p, what]); notify(q, x.id, apMsg('new', { starts_at: start, client: name, notes: what, barber: x.name }));
+      return r.json({ ok: 1, barber: x.name, dur: d, token });
     }
   }
   r.status(409).json({ error: 'Esa hora acaba de ser tomada. Elige otra.' });
@@ -390,7 +396,7 @@ app.post('/api/public/cancel', A(async (q, r) => {
   const [a, g] = await Promise.all([apptBy(q.body.t), cfgGet()]); if (!a || a.status != 'pendiente') return r.status(404).json({ error: 'La cita ya no está activa' });
   if (minsTo(a.starts_at) < g.cancel_min) return r.status(409).json({ error: 'Ya no se puede cancelar en línea. Escríbenos por WhatsApp.' });
   await db.execute({ sql: "UPDATE appointments SET status='cancelada' WHERE id=?", args: [a.id] });
-  mirror('Citas', [ts(), a.starts_at.replace('T', ' '), a.barber, a.client || '', a.phone || '', 'CANCELADA · ' + (a.notes || '')]); r.json({ ok: 1 });
+  mirror('Citas', [ts(), a.starts_at.replace('T', ' '), a.barber, a.client || '', a.phone || '', 'CANCELADA · ' + (a.notes || '')]); notify(q, a.barber_id, apMsg('cancel', a)); r.json({ ok: 1 });
 }));
 app.post('/api/public/resched', A(async (q, r) => {
   const b = q.body, [a, g, c] = await Promise.all([apptBy(b.t), cfgGet(), catalog()]); if (!a || a.status != 'pendiente') return r.status(404).json({ error: 'La cita ya no está activa' });
@@ -401,7 +407,8 @@ app.post('/api/public/resched', A(async (q, r) => {
   const i = await db.execute({ sql: `UPDATE appointments SET starts_at=:s WHERE id=:id AND NOT EXISTS(SELECT 1 FROM appointments o WHERE o.id!=:id AND o.barber_id=:b AND o.status='pendiente' AND datetime(o.starts_at)<datetime(:e) AND datetime(o.starts_at,'+'||COALESCE(o.dur,30)||' minutes')>datetime(:s))`,
     args: { s: b.date + 'T' + b.time, id: a.id, b: a.barber_id, e: b.date + 'T' + fm(t + d) } });
   if (!i.rowsAffected) return r.status(409).json({ error: 'Esa hora acaba de ser tomada. Elige otra.' });
-  mirror('Citas', [ts(), b.date + ' ' + b.time, a.barber, a.client || '', a.phone || '', 'REAGENDADA (antes ' + a.starts_at.replace('T', ' ') + ')']); r.json({ ok: 1 });
+  mirror('Citas', [ts(), b.date + ' ' + b.time, a.barber, a.client || '', a.phone || '', 'REAGENDADA (antes ' + a.starts_at.replace('T', ' ') + ')']);
+  notify(q, a.barber_id, apMsg('moved', { ...a, starts_at: b.date + 'T' + b.time, from: a.starts_at })); r.json({ ok: 1 });
 }));
 app.put('/api/lunch', auth, A(async (q, r) => { // el barbero fija su almuerzo; el admin el de cualquiera
   const id = isA(q) ? +q.body.barber_id : q.u.id, v = /^\d\d:\d\d$/.test(q.body.lunch || '') ? q.body.lunch : null; if (!id) return r.status(400).json({ error: 'Falta el barbero' });
@@ -422,10 +429,12 @@ app.post('/api/appointments', auth, A(async (q, r) => {
   const i = await db.execute({ sql: `INSERT INTO appointments(barber_id,client_id,starts_at,dur,notes,token,svc,beard,mask) SELECT :b,:c,:s,:d,:n,:k,:sv,:bd,:m WHERE NOT EXISTS(SELECT 1 FROM appointments a WHERE a.barber_id=:b AND a.status='pendiente' AND datetime(a.starts_at)<datetime(:e) AND datetime(a.starts_at,'+'||COALESCE(a.dur,30)||' minutes')>datetime(:s))`,
     args: { b: bar, c: await client(String(b.name || '').trim().slice(0, 60), b.phone), s: st, d, n: 'Equipo · ' + what, k: cr.randomBytes(12).toString('base64url'), sv: s.id, bd: b.beard ? 1 : 0, m: b.mask ? 1 : 0, e: b.date + 'T' + fm(hm(b.time) + d) } });
   if (!i.rowsAffected) return r.status(409).json({ error: 'Ese horario se cruza con otra cita del barbero' });
-  r.json({ ok: 1 });
+  notify(q, bar, apMsg('new', { starts_at: st, client: String(b.name || '').trim() || 'Sin nombre', notes: what, barber: c.barbers.find(x => x.id == bar)?.name || '' })); r.json({ ok: 1 });
 }));
 app.delete('/api/appointments/:id', auth, A(async (q, r) => {
-  await db.execute({ sql: "UPDATE appointments SET status='cancelada' WHERE id=? AND (?=1 OR barber_id=?)", args: [q.params.id, isA(q), q.u.id] }); r.json({ ok: 1 });
+  const a = await one("SELECT a.barber_id,a.starts_at,a.notes,u.name barber,c.name client FROM appointments a JOIN users u ON u.id=a.barber_id LEFT JOIN clients c ON c.id=a.client_id WHERE a.id=? AND a.status='pendiente' AND (?=1 OR a.barber_id=?)", [q.params.id, isA(q), q.u.id]);
+  await db.execute({ sql: "UPDATE appointments SET status='cancelada' WHERE id=? AND (?=1 OR barber_id=?)", args: [q.params.id, isA(q), q.u.id] });
+  if (a) notify(q, a.barber_id, apMsg('cancel', a)); r.json({ ok: 1 });
 }));
 app.get('/api/availability', auth, A(async (q, r) => r.json(await Q('SELECT id,barber_id,weekday,start,"end" AS "end" FROM availability WHERE ?=1 OR barber_id=?', [isA(q), q.u.id]))));
 app.put('/api/availability', auth, adm, A(async (q, r) => {
@@ -459,6 +468,164 @@ app.get('/api/export/:n', A(async (q, r) => {
   const u = await me(q); if (!((KEY && q.query.key === KEY) || u?.role == 'admin')) return r.sendStatus(401);
   const sql = EX[q.params.n.replace('.csv', '')]; if (!sql) return r.sendStatus(404);
   r.type('text/csv; charset=utf-8').send('\ufeff' + csv(await Q(sql)));
+}));
+
+// ---- Calendario y avisos ----------------------------------------------------------------------
+// 1) ÁUREO → calendario del barbero: enlace .ics privado (iPhone y Google se suscriben con un toque).
+// 2) Calendario personal → ÁUREO: el barbero pega el enlace iCal privado de su calendario; sus eventos con hora
+//    bloquean las reservas. Solo se guarda "ocupado de tal a tal hora", nunca el título ni los detalles.
+// 3) Avisos push: nueva cita, cambio o cancelación, directo al celular (gratis, sin servicios externos).
+const ICAL = require('ical.js'), webpush = require('web-push');
+const B5 = 5 * 36e5; // Colombia = UTC−5 todo el año
+const origin = q => { const h = q.headers['x-forwarded-host'] || q.headers.host || ''; return (/^(localhost|127\.)/.test(h) ? 'http://' : 'https://') + h; };
+const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'], DIA = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+const fmtD = st => { const d = new Date(st.slice(0, 10) + 'T00:00:00Z'), [h, m] = st.slice(11, 16).split(':').map(Number);
+  return `${DIA[d.getUTCDay()]} ${d.getUTCDate()} ${MES[d.getUTCMonth()]}, ${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
+const what = n => String(n || '').replace(/^(Web|Equipo) · /, '') || 'Cita';
+const loc = ms => new Date(ms - B5).toISOString().slice(0, 16); // instante → 'YYYY-MM-DDTHH:MM' hora Colombia
+
+// ----- 1) Enlace .ics -----
+const icsEsc = t => String(t || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+const icsFold = l => { const b = Buffer.from(l), out = []; let i = 0; // líneas de máx. 75 bytes sin partir caracteres
+  while (i < b.length) { let j = Math.min(b.length, i + (i ? 74 : 75)); while (j < b.length && (b[j] & 0xc0) == 0x80) j--; out.push((i ? ' ' : '') + b.slice(i, j).toString()); i = j; }
+  return out.join('\r\n'); };
+const icsT = st => new Date(Date.parse(st.slice(0, 16) + ':00Z') + B5).toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+const calTok = async u => { const x = await one('SELECT cal_token FROM users WHERE id=?', [u.id]); if (x?.cal_token) return x.cal_token;
+  const t = cr.randomBytes(18).toString('base64url'); await db.execute({ sql: 'UPDATE users SET cal_token=? WHERE id=?', args: [t, u.id] }); return t; };
+app.get('/api/cal/:tok', A(async (q, r) => {
+  const tok = String(q.params.tok).replace(/\.ics$/, ''), u = tok.length >= 20 && await one('SELECT id,name,role FROM users WHERE cal_token=? AND active=1', [tok]);
+  if (!u) return r.status(404).type('text/plain').send('Calendario no encontrado');
+  const all = u.role == 'admin', L = await Q(`SELECT a.id,a.starts_at,COALESCE(a.dur,30) dur,a.status,a.notes,u.name barber,c.name client,c.phone FROM appointments a JOIN users u ON u.id=a.barber_id LEFT JOIN clients c ON c.id=a.client_id
+    WHERE a.starts_at>=? AND a.status IN ('pendiente','atendida') AND (?=1 OR a.barber_id=?) ORDER BY a.starts_at LIMIT 2000`, [addD(today(), -30), all ? 1 : 0, u.id]);
+  const now = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z', host = origin(q), first = u.name.split(' ')[0];
+  const ln = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//AUREO//Agenda//ES', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:' + icsEsc(all ? 'ÁUREO · Barbería' : 'ÁUREO · ' + first),
+    'X-WR-TIMEZONE:America/Bogota', 'REFRESH-INTERVAL;VALUE=DURATION:PT15M', 'X-PUBLISHED-TTL:PT15M'];
+  for (const a of L) {
+    const end = new Date(Date.parse(a.starts_at.slice(0, 16) + ':00Z') + a.dur * 6e4).toISOString().slice(0, 16), done = a.status == 'atendida', w = what(a.notes);
+    ln.push('BEGIN:VEVENT', 'UID:aureo-' + a.id + '@aureo', 'DTSTAMP:' + now, 'DTSTART:' + icsT(a.starts_at), 'DTEND:' + icsT(end),
+      'SUMMARY:' + icsEsc((done ? '✓ ' : '✂ ') + (all ? a.barber.split(' ')[0] + ': ' : '') + (a.client || 'Cliente') + ' · ' + w),
+      'DESCRIPTION:' + icsEsc([`Cliente: ${a.client || 'Sin nombre'}`, a.phone ? `Celular: +${a.phone}` : '', `Servicio: ${w} (${a.dur} min)`, all ? `Barbero: ${a.barber}` : '', /^Web/.test(a.notes || '') ? 'Reservada por la web' : 'Agendada por el equipo', `Panel: ${host}`].filter(Boolean).join('\n')),
+      'LOCATION:' + icsEsc('ÁUREO Barbería'), 'STATUS:CONFIRMED', 'TRANSP:OPAQUE');
+    if (!done) ln.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT15M', 'DESCRIPTION:' + icsEsc('En 15 min: ' + (a.client || 'cliente') + ' · ' + w), 'END:VALARM');
+    ln.push('END:VEVENT');
+  }
+  ln.push('END:VCALENDAR');
+  r.set({ 'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'private, max-age=0', 'Content-Disposition': 'inline; filename="aureo.ics"' }).send(ln.map(icsFold).join('\r\n') + '\r\n');
+}));
+
+// ----- 2) Calendario personal → bloqueos -----
+// Bogotá no tiene horario de verano: si un calendario no trae la definición de la zona, se usa esta.
+try { const z = new ICAL.Component(ICAL.parse('BEGIN:VCALENDAR\r\nBEGIN:VTIMEZONE\r\nTZID:America/Bogota\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:-0500\r\nTZOFFSETTO:-0500\r\nTZNAME:COT\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR')).getFirstSubcomponent('vtimezone'); ICAL.TimezoneService.register(new ICAL.Timezone(z)); } catch (e) {}
+const extUrl = u => { u = String(u || '').trim().replace(/^webcals?:\/\//i, 'https://'); try { const x = new URL(u); return (x.protocol == 'https:' || (x.protocol == 'http:' && !process.env.VERCEL)) && !/\/api\/cal\//.test(x.pathname) ? x.href : null; /* http solo en pruebas locales */ } catch (e) { return null; } };
+function parseBusy(text, from, to) { // → [[inicio ms, fin ms]] de los eventos con hora entre from y to
+  const cal = new ICAL.Component(ICAL.parse(text)), out = [], byUid = {};
+  for (const z of cal.getAllSubcomponents('vtimezone')) try { const tz = new ICAL.Timezone(z); if (!ICAL.TimezoneService.has(tz.tzid)) ICAL.TimezoneService.register(tz); } catch (e) {}
+  const evs = cal.getAllSubcomponents('vevent').map(v => new ICAL.Event(v));
+  for (const e of evs) if (!e.isRecurrenceException()) byUid[e.uid] = e;
+  for (const e of evs) if (e.isRecurrenceException() && byUid[e.uid]) byUid[e.uid].relateException(e);
+  const add = (c, s, en) => { // c = componente con estado/transparencia propios
+    if (!s || s.isDate || String(c.getFirstPropertyValue('transp') || '').toUpperCase() == 'TRANSPARENT' || String(c.getFirstPropertyValue('status') || '').toUpperCase() == 'CANCELLED') return;
+    const a = s.toUnixTime() * 1e3, b = (en ? en.toUnixTime() * 1e3 : a + 36e5); if (b > from && a < to && b > a) out.push([a, Math.min(b, a + 864e5)]);
+  };
+  for (const e of Object.values(byUid)) {
+    if (!e.isRecurring()) { add(e.component, e.startDate, e.endDate); continue; }
+    const it = e.iterator(); let t, n = 0;
+    while ((t = it.next()) && n++ < 1500) { if (t.toUnixTime() * 1e3 > to) break; const d = e.getOccurrenceDetails(t); add(d.item.component, d.startDate, d.endDate); }
+  }
+  return out;
+}
+const SYNC = {};
+async function extSync(id, url) { // descarga el calendario y reemplaza los bloqueos guardados
+  url = url || (await one('SELECT ext_url FROM users WHERE id=?', [id]))?.ext_url; if (!url) return 0;
+  if (SYNC[id]) return SYNC[id];
+  return SYNC[id] = (async () => {
+    try {
+      const g = await cfgGet(), from = Date.now() - 864e5, to = Date.now() + (Math.min(g.horizon_days, 90) + 2) * 864e5;
+      const res = await fetch(url, { signal: AbortSignal.timeout(8000), headers: { Accept: 'text/calendar' }, redirect: 'follow' });
+      if (!res.ok) throw Error(res.status == 404 || res.status == 403 ? 'El enlace ya no funciona o no es público' : 'El calendario respondió ' + res.status);
+      const txt = await res.text(); if (txt.length > 5e6) throw Error('El calendario es demasiado grande');
+      if (!/BEGIN:VCALENDAR/.test(txt)) throw Error('Ese enlace no es un calendario (.ics)');
+      const busy = parseBusy(txt, from, to);
+      await db.batch([{ sql: 'DELETE FROM ext_busy WHERE barber_id=?', args: [id] }, ...busy.slice(0, 3000).map(([a, b]) => ({ sql: 'INSERT INTO ext_busy(barber_id,s,e) VALUES(?,?,?)', args: [id, loc(a), loc(b)] })),
+        { sql: 'UPDATE users SET ext_at=?,ext_err=NULL WHERE id=?', args: [Date.now(), id] }], 'write');
+      return busy.length;
+    } catch (e) {
+      const m = e.name == 'TimeoutError' ? 'El calendario tardó demasiado en responder' : /Invalid|parse|Expected/i.test(e.message) ? 'No pudimos leer ese calendario' : e.message;
+      await db.execute({ sql: 'UPDATE users SET ext_at=?,ext_err=? WHERE id=?', args: [Date.now(), m, id] }); throw Error(m);
+    } finally { delete SYNC[id]; }
+  })();
+}
+const EXT_TTL = 10 * 6e4; // se revisa como máximo cada 10 minutos
+async function extBusy(id, date) { // bloqueos del día en minutos [[inicio, fin]]
+  const [u, L] = await Promise.all([one('SELECT ext_url,ext_at FROM users WHERE id=?', [id]), Q('SELECT s,e FROM ext_busy WHERE barber_id=? AND s<? AND e>?', [id, date + 'T24:00', date + 'T00:00'])]);
+  if (u?.ext_url && (!u.ext_at || Date.now() - u.ext_at > EXT_TTL)) {
+    const job = extSync(id, u.ext_url).catch(e => console.error('Calendario', id, e.message));
+    if (!u.ext_at) { await job; return extBusy(id, date); } // primera vez: se espera para no ofrecer horas ocupadas
+    try { waitUntil(job); } catch (e) {}
+  }
+  return L.map(x => [x.s.slice(0, 10) < date ? 0 : hm(x.s.slice(11)), x.e.slice(0, 10) > date ? 1440 : hm(x.e.slice(11))]);
+}
+
+// ----- 3) Avisos push -----
+let VAPID = null;
+async function vapid() {
+  if (VAPID) return VAPID;
+  if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) return VAPID = { publicKey: process.env.VAPID_PUBLIC_KEY, privateKey: process.env.VAPID_PRIVATE_KEY };
+  let c = Object.fromEntries((await Q("SELECT key,value FROM settings WHERE key IN ('vapid_pub','vapid_priv')")).map(x => [x.key, x.value]));
+  if (!c.vapid_pub || !c.vapid_priv) { // primera vez: se generan las llaves y se guardan (gratis, sin configurar nada)
+    const k = webpush.generateVAPIDKeys();
+    await db.batch([{ sql: 'INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)', args: ['vapid_pub', k.publicKey] }, { sql: 'INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)', args: ['vapid_priv', k.privateKey] }], 'write');
+    c = Object.fromEntries((await Q("SELECT key,value FROM settings WHERE key IN ('vapid_pub','vapid_priv')")).map(x => [x.key, x.value]));
+  }
+  return VAPID = { publicKey: c.vapid_pub, privateKey: c.vapid_priv };
+}
+// Remitente de los avisos (lo exige el estándar): el correo del negocio o la dirección de la página.
+const subj = (q, g) => { const o = origin(q); return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(g.biz_email || '') ? 'mailto:' + g.biz_email : o.startsWith('https://') ? o : 'https://localhost.invalid'; };
+// Avisa al barbero de la cita y a los administradores (menos a quien hizo el cambio).
+function notify(q, bid, msg) {
+  const job = (async () => {
+    const [k, g, subs] = await Promise.all([vapid(), cfgGet(), Q("SELECT s.id,s.user_id,s.endpoint,s.p256dh,s.auth FROM push_subs s JOIN users u ON u.id=s.user_id WHERE u.active=1 AND (s.user_id=? OR u.role='admin') AND s.user_id!=?", [bid, q.u?.id || 0])]);
+    if (!subs.length) return;
+    const subject = subj(q, g);
+    await Promise.all(subs.map(s => webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ ...msg, url: msg.url || '/' }), { vapidDetails: { subject, ...k }, TTL: 6 * 3600, urgency: 'high' })
+      .catch(e => (e.statusCode == 404 || e.statusCode == 410) ? db.execute({ sql: 'DELETE FROM push_subs WHERE id=?', args: [s.id] }) : console.error('Aviso:', e.statusCode || '', e.message))));
+  })().catch(e => console.error('Avisos:', e.message));
+  try { waitUntil(job); } catch (e) {}
+  return job;
+}
+const apMsg = (kind, a) => { // a = {starts_at, client, notes, barber, from}
+  const who = (a.client || 'Cliente') + ' · ' + what(a.notes) + (a.barber ? ' · con ' + a.barber.split(' ')[0] : ''), d = fmtD(a.starts_at);
+  const m = kind == 'new' ? { title: 'Nueva cita · ' + d, body: who } : kind == 'cancel' ? { title: 'Cita cancelada · ' + d, body: who + ' · el espacio quedó libre' } : { title: 'Cita movida · ahora ' + d, body: who + ' · antes ' + fmtD(a.from) };
+  return { ...m, tag: 'ap-' + kind + '-' + a.starts_at, url: '/#ag=' + a.starts_at.slice(0, 10) };
+};
+
+// ----- Pantalla "Calendario y avisos" -----
+app.get('/api/sync', auth, A(async (q, r) => {
+  const [tok, k, u, n, subs] = await Promise.all([calTok(q.u), vapid(), one('SELECT ext_url,ext_at,ext_err FROM users WHERE id=?', [q.u.id]), one('SELECT COUNT(*) n FROM ext_busy WHERE barber_id=? AND e>=?', [q.u.id, loc(Date.now())]), Q('SELECT endpoint FROM push_subs WHERE user_id=?', [q.u.id])]);
+  r.json({ cal: origin(q) + '/api/cal/' + tok + '.ics', key: k.publicKey, subs: subs.map(s => s.endpoint), ext: { on: !!u?.ext_url, host: u?.ext_url ? new URL(u.ext_url).hostname : '', at: u?.ext_at || null, err: u?.ext_err || '', n: n.n } });
+}));
+app.post('/api/sync/cal-reset', auth, A(async (q, r) => {
+  await db.execute({ sql: 'UPDATE users SET cal_token=? WHERE id=?', args: [cr.randomBytes(18).toString('base64url'), q.u.id] }); r.json({ ok: 1 });
+}));
+app.put('/api/sync/ext', auth, A(async (q, r) => {
+  if (q.u.role != 'barbero') return r.status(400).json({ error: 'Solo los barberos tienen agenda propia' });
+  if (!q.body.url) { await db.batch([{ sql: 'UPDATE users SET ext_url=NULL,ext_at=NULL,ext_err=NULL WHERE id=?', args: [q.u.id] }, { sql: 'DELETE FROM ext_busy WHERE barber_id=?', args: [q.u.id] }], 'write'); return r.json({ ok: 1 }); }
+  const url = extUrl(q.body.url); if (!url) return r.status(400).json({ error: 'Pega el enlace completo del calendario (empieza por https:// o webcal://)' });
+  const n = await extSync(q.u.id, url).catch(e => { r.status(400).json({ error: e.message }); return null; }); if (n == null) return;
+  await db.execute({ sql: 'UPDATE users SET ext_url=? WHERE id=?', args: [url, q.u.id] }); r.json({ ok: 1, n });
+}));
+app.post('/api/sync/ext-now', auth, A(async (q, r) => r.json({ ok: 1, n: await extSync(q.u.id) })));
+app.post('/api/push/sub', auth, A(async (q, r) => {
+  const s = q.body || {}; if (!/^https:\/\//.test(s.endpoint || '') || !s.keys?.p256dh || !s.keys?.auth) return r.status(400).json({ error: 'Suscripción inválida' });
+  await db.execute({ sql: 'INSERT INTO push_subs(user_id,endpoint,p256dh,auth,created_at) VALUES(?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,p256dh=excluded.p256dh,auth=excluded.auth', args: [q.u.id, s.endpoint, s.keys.p256dh, s.keys.auth, ts()] });
+  r.json({ ok: 1 });
+}));
+app.post('/api/push/unsub', auth, A(async (q, r) => { await db.execute({ sql: 'DELETE FROM push_subs WHERE endpoint=? AND user_id=?', args: [String(q.body.endpoint || ''), q.u.id] }); r.json({ ok: 1 }); }));
+app.post('/api/push/test', auth, A(async (q, r) => {
+  const [k, subs] = await Promise.all([vapid(), Q('SELECT id,endpoint,p256dh,auth FROM push_subs WHERE user_id=?', [q.u.id])]); if (!subs.length) return r.status(400).json({ error: 'Activa los avisos primero' });
+  const subject = subj(q, await cfgGet());
+  const res = await Promise.allSettled(subs.map(s => webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ title: 'ÁUREO · Avisos activados', body: 'Así te llegarán las citas nuevas, cambios y cancelaciones.', url: '/' }), { vapidDetails: { subject, ...k }, TTL: 600 })));
+  r.json({ ok: 1, sent: res.filter(x => x.status == 'fulfilled').length });
 }));
 
 module.exports = app;

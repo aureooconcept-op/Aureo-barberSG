@@ -137,6 +137,9 @@ input[type=search]{margin-bottom:12px}
 .kpi>div>span:last-child{margin-top:2px}.two{display:grid;gap:0 14px}@media(min-width:700px){.two{grid-template-columns:1fr 1fr}}
 .pt.sm2{margin:0 0 8px;align-items:center}.pt.sm2 h3{margin:0}
 @media(min-width:640px){.kpi.r5 .k-main{grid-row:span 2}}
+.ap.ext{background:transparent;border-style:dashed}.ap.ext .ap-t b,.ap.ext .ap-b>b{color:var(--g)}
+.gd{margin:10px 0;font-size:14px;color:var(--g)}.gd summary{cursor:pointer;color:var(--m);padding:6px 0}.gd ol{margin:6px 0 10px;padding-left:20px}.gd li{margin:5px 0}.gd p{margin:8px 0}.gd b{color:var(--i);font-weight:600}
+div.gd{padding:12px 14px;border:1px solid var(--l);border-radius:var(--r)}.syl .av{background:var(--j);color:var(--jt)}.syl{margin-bottom:10px!important}
 </style></head><body>
 <div id="toast"></div><header hidden><div class="w" role="img" aria-label="ÁUREO"><i class="a">A</i>UREO</div><button class="who" id="who" onclick="acct()" aria-label="Mi cuenta"></button></header><div id="v"></div><nav id="nav"></nav>
 <script>
@@ -173,13 +176,14 @@ function start(b){bk=null;document.body.classList.remove('pub');U=b.u;C=b;$('hea
  if(U.must_change)return pwScreen(true);
  TABS=isA()?[['Inicio',inicio,'home'],['Registrar',reg,'reg'],['Agenda',agenda,'ag'],['Reportes',resumen,'res'],['Clientes',clientes,'cl'],['Ajustes',ajustes,'aj']]
   :[['Hoy',inicio,'home'],['Registrar',reg,'reg'],['Agenda',agenda,'ag'],['Mis números',resumen,'res']];
- $('#nav').innerHTML=TABS.map((x,i)=>`<button onclick="go(${i})"><svg viewBox="0 0 24 24">${IC[x[2]]}</svg>${x[0]}</button>`).join('');go(0)}
+ if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+ $('#nav').innerHTML=TABS.map((x,i)=>`<button onclick="go(${i})"><svg viewBox="0 0 24 24">${IC[x[2]]}</svg>${x[0]}</button>`).join('');{const m=location.hash.match(/^#ag=(\d{4}-\d\d-\d\d)$/);if(m){AG.d=m[1];history.replaceState(null,'',location.pathname);go(2)}else go(0)}}
 function go(i,arg){TI=i;closeSheet();document.querySelectorAll('nav button').forEach((b,j)=>b.classList.toggle('on',i==j));REF=()=>T(()=>TABS[i][1]());scrollTo(0,0);T(()=>TABS[i][1](arg))}
 // Hoja inferior (cuenta, detalle de cliente)
 function sheet(h){closeSheet();document.body.insertAdjacentHTML('beforeend',`<div class="sheet-bg" onclick="if(event.target==this)closeSheet()"><div class="sheet" role="dialog">${h}</div></div>`)}
 function closeSheet(){document.querySelector('.sheet-bg')?.remove()}
 function acct(){sheet(`<div class="rowi"><span class="av">${ini(U.name)}</span><div><b>${esc(U.name)}</b><small>${isA()?'Administrador':'Barbero'}</small></div></div>
- <div class="acts"><button onclick="pwScreen()">Cambiar mi clave</button><button class="ghost" onclick="closeSheet();api('logout','POST').then(publicHome)">Cerrar sesión</button></div>`)}
+ <div class="acts"><button class="go" onclick="syncScreen()">Calendario y avisos</button><button onclick="pwScreen()">Cambiar mi clave</button><button class="ghost" onclick="closeSheet();api('logout','POST').then(publicHome)">Cerrar sesión</button></div>`)}
 function pwScreen(force){closeSheet();if(force){$('#nav').innerHTML=''}
  V(pt(force?'Crea tu clave':'Cambiar mi clave',force?'Por seguridad, cambia la clave inicial antes de empezar.':'')+`<form class="card" onsubmit="T(savePw);return false">
  <label class="f">Clave actual<input id="pw0" type="password" autocomplete="current-password" value="${esc(force?PW0:'')}" required></label>
@@ -290,14 +294,54 @@ async function payout(id,amt,undo){const b=C.barbers.find(x=>x.id==id)?.name||''
 // ---------- Agenda ----------
 let AG={d:null,f:0},NF=null;
 async function agenda(){AG.d=AG.d&&AG.d>=today()?AG.d:today();const ad=isA();
- V(pt('Agenda','',`<button class="sm go" onclick="newAp()">+ Nueva cita</button>`)+`<div id="nf"></div>
+ V(pt('Agenda','',`<button class="sm go" onclick="newAp()">+ Nueva cita</button>`)+`<button class="rowi btn syl" onclick="syncScreen()"><span class="av"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">${IC.ag}</svg></span><div><b>Calendario y avisos</b><small>Tus citas en tu calendario y avisos al celular</small></div><span aria-hidden="true">›</span></button><div id="nf"></div>
  <div class="days">${[...Array(15)].map((_,i)=>{const d=addD(today(),i);return`<button class="day" data-ad="${d}" aria-pressed="${AG.d==d}" onclick="T(()=>agDay('${d}'))"><small>${i==0?'Hoy':i==1?'Mañana':wd(d).replace('.','')}</small><b>${+d.slice(8)}</b><small>${mo(d)}</small></button>`}).join('')}</div>
  ${ad?`<div class="chips">${[{id:0,name:'Todos'},...C.barbers].map(b=>`<button class="chipb" data-af="${b.id}" aria-pressed="${AG.f==b.id}" onclick="AG.f=${b.id};pressed('data-af',${b.id});agList()">${esc(b.name)}</button>`).join('')}</div>`:''}
  <div id="al">${skel}</div>${ad?'':'<section id="mh"></section><h2 class="h2">Mis ausencias</h2><div id="offs"></div>'}`);REF=()=>T(()=>agDay(AG.d));
  await Promise.all([agDay(AG.d),ad?0:myHours(),ad?0:offRefresh()])}
 async function agDay(d){AG.d=d;pressed('data-ad',d);if(NF){NF.d=d;nfSlots()}DY=await api('day?date='+d);agList()}
-function agList(){if(!$('#al'))return;const L=DY.appts.filter(a=>!AG.f||a.bid==AG.f),n=L.filter(a=>a.status=='pendiente').length;
- $('#al').innerHTML=`<h2 class="h2">${longD(AG.d)} <span>${n} pendiente${n==1?'':'s'}</span></h2>`+(L.map(a=>apRow(a,AG.d<=today())).join('')||'<div class="empty"><b>Sin citas este día</b></div>')}
+function agList(){if(!$('#al'))return;const L=DY.appts.filter(a=>!AG.f||a.bid==AG.f),n=L.filter(a=>a.status=='pendiente').length,cut=x=>x.slice(0,10)<AG.d?'00:00':x.slice(0,10)>AG.d?'23:59':x.slice(11,16);
+ const items=[...L.map(a=>[a.starts_at.slice(11,16),apRow(a,AG.d<=today())]),...(DY.busy||[]).filter(x=>!AG.f||x.bid==AG.f).map(x=>[cut(x.s),extRow(x,cut)])].sort((a,b)=>a[0]<b[0]?-1:1);
+ $('#al').innerHTML=`<h2 class="h2">${longD(AG.d)} <span>${n} pendiente${n==1?'':'s'}</span></h2>`+(items.map(x=>x[1]).join('')||'<div class="empty"><b>Sin citas este día</b></div>')}
+const extRow=(x,cut)=>`<div class="ap ext"><div class="ap-t"><b>${h12(cut(x.s))}</b><small>a ${h12(cut(x.e))}</small></div><div class="ap-b"><b>Ocupado</b><small>Calendario personal${isA()?' · '+esc(x.barber):''} · no se ofrece a clientes</small></div></div>`;
+
+// ---------- Calendario y avisos ----------
+let SY=null;
+const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform=='MacIntel'&&navigator.maxTouchPoints>1),
+ b64u=s=>Uint8Array.from(atob((s+'='.repeat((4-s.length%4)%4)).replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0)),
+ ago=ms=>{if(!ms)return'aún no';const m=Math.round((Date.now()-ms)/6e4);return m<1?'hace un momento':m<60?`hace ${m} min`:m<1440?`hace ${Math.round(m/60)} h`:`hace ${Math.round(m/1440)} días`};
+async function pushSub(){if(!('serviceWorker' in navigator)||!('PushManager' in window))return null;const r=await navigator.serviceWorker.getRegistration('/');return r?r.pushManager.getSubscription():null}
+function pushState(sub){if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window))return IOS?'ios':'no';if(Notification.permission=='denied')return'denied';return sub&&SY.subs.includes(sub.endpoint)?'on':'off'}
+async function syncScreen(){closeSheet();const hd=pt('Calendario y avisos','Tu agenda de ÁUREO en tu celular.',`<button class="sm ghost" onclick="go(TI)">Listo</button>`);V(hd+skel);
+ SY=await api('sync');const sub=await pushSub().catch(()=>null),ps=pushState(sub),bar=!isA(),wc=SY.cal.replace(/^https?:/,'webcal:'),gg='https://calendar.google.com/calendar/r?cid='+encodeURIComponent(wc);
+ V(hd+`<section class="card"><h3>1 · Avisos en este celular</h3><small class="hint">Te avisamos al instante cuando un cliente reserva, cambia o cancela${bar?' una cita contigo':' (todas las citas)'}.</small>
+ ${ps=='on'?`<span class="chip ok">✓ Activados en este celular</span><div class="acts"><button onclick="T(pushTest)">Enviar aviso de prueba</button><button class="ghost" onclick="T(pushOff)">Desactivar</button></div>`
+ :ps=='ios'?`<div class="gd"><b>En iPhone, primero agrega ÁUREO a tu pantalla de inicio:</b><ol><li>Abre esta página en <b>Safari</b>.</li><li>Toca <b>Compartir</b> (cuadro con flecha) › <b>Agregar a inicio</b>.</li><li>Abre ÁUREO desde el ícono nuevo, toca tu nombre arriba › <b>Calendario y avisos</b> › <b>Activar avisos</b>.</li></ol></div>`
+ :ps=='denied'?`<p class="note">Los avisos están bloqueados. Actívalos en los ajustes del celular (Notificaciones › ÁUREO o tu navegador) y vuelve aquí.</p>`
+ :ps=='no'?`<p class="note">Este navegador no permite avisos. Usa Chrome en Android o Safari en iPhone.</p>`
+ :`<div class="acts"><button class="go" onclick="T(pushOn)">Activar avisos</button></div>`}
+ <small>Se activan en cada celular por separado.</small></section>
+ <section class="card"><h3>2 · Tus citas en tu calendario</h3><small class="hint">${bar?'Tus citas aparecen':'Las citas de todo el equipo aparecen'} en tu calendario con cliente, servicio y celular, y se actualizan solas.</small>
+ <div class="acts"><a class="go" href="${wc}">Agregar al calendario del iPhone</a><a class="go alt" target="_blank" rel="noopener" href="${gg}">Agregar a Google Calendar</a><button class="ghost" onclick="T(()=>cp(SY.cal))">Copiar enlace</button></div>
+ <details class="gd"><summary>Para que se actualice rápido y te avise</summary><p><b>iPhone:</b> Ajustes › Calendario › Cuentas › Calendarios suscritos › ÁUREO. Pon <b>Actualizar: cada 15 minutos</b> y apaga <b>Eliminar alertas</b>: así suena 15 min antes de cada cita.</p><p><b>Google:</b> si en el celular no abre, hazlo desde un computador. Google revisa estos calendarios cada pocas horas: te sirve para ver tu semana; para enterarte al instante usa los avisos.</p></details>
+ <small>El enlace es privado. Si lo compartiste por error, <button class="lnk" style="padding:0;font-size:inherit" onclick="T(calReset)">crea uno nuevo</button> y vuelve a agregarlo.</small></section>
+ ${bar?extCard(SY.ext):''}`)}
+const extCard=x=>`<section class="card"><h3>3 · Tu calendario personal bloquea ÁUREO</h3><small class="hint">Si tienes algo personal (cita médica, viaje, un compromiso), esas horas no se ofrecen a los clientes. ÁUREO solo guarda "ocupado", nunca qué es.</small>
+ ${x.on?`<div class="rowi"><div><b>${x.err?'⚠ '+esc(x.err):'✓ Conectado'}</b><small>${esc(x.host)} · revisado ${ago(x.at)} · ${x.n} bloqueo${x.n==1?'':'s'} próximo${x.n==1?'':'s'}</small></div></div><div class="acts"><button onclick="T(extNow)">Revisar ahora</button><button class="ghost" onclick="T(extOff)">Desconectar</button></div>`
+ :`<label class="f">Enlace privado de tu calendario<input id="exu" placeholder="https://… o webcal://…" autocapitalize="off" autocomplete="off" inputmode="url"></label><div class="acts"><button class="go" onclick="T(extSave)">Conectar</button></div>
+ <details class="gd"><summary>¿Dónde encuentro el enlace en Google Calendar?</summary><ol><li>En un computador abre <b>calendar.google.com</b>.</li><li>⚙ <b>Configuración</b> › a la izquierda, en <b>Configuración de mis calendarios</b>, elige tu calendario.</li><li>Baja a <b>Integrar el calendario</b> y copia la <b>Dirección secreta en formato iCal</b>.</li></ol></details>
+ <details class="gd"><summary>¿Y en el calendario del iPhone (iCloud)?</summary><ol><li>Abre la app <b>Calendario</b> › <b>Calendarios</b> (abajo).</li><li>Toca la ⓘ junto a tu calendario de iCloud.</li><li>Activa <b>Calendario público</b> › <b>Compartir enlace</b> › <b>Copiar</b>.</li></ol><p>Quien tenga ese enlace podría ver tu calendario: no lo compartas con nadie más.</p></details>`}
+ <small>Se revisa cada 10 minutos. Los eventos de todo el día no bloquean: para días libres usa <b>Mis ausencias</b> en la Agenda.</small></section>`;
+async function pushOn(){const p=await Notification.requestPermission();if(p!='granted')throw Error(p=='denied'?'Bloqueaste los avisos: actívalos en los ajustes del celular':'Necesitamos tu permiso para enviarte avisos');
+ const reg=await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;let s=await reg.pushManager.getSubscription();if(s&&!SY.subs.includes(s.endpoint)){await s.unsubscribe();s=null}
+ if(!s)s=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(SY.key)});await api('push/sub','POST',s.toJSON());toast('Avisos activados');api('push/test','POST').catch(()=>{});syncScreen()}
+async function pushOff(){const s=await pushSub();if(s){await api('push/unsub','POST',{endpoint:s.endpoint});await s.unsubscribe()}toast('Avisos desactivados');syncScreen()}
+async function pushTest(){const r=await api('push/test','POST');toast(r.sent?'Aviso enviado: revisa tu celular':'No se pudo enviar. Desactiva y vuelve a activar.')}
+async function cp(t){await navigator.clipboard.writeText(t);toast('Enlace copiado')}
+async function calReset(){if(!confirm('El enlace actual dejará de funcionar y tendrás que agregar el nuevo a tu calendario. ¿Seguir?'))return;await api('sync/cal-reset','POST');toast('Enlace nuevo creado');syncScreen()}
+async function extSave(){const u=$('#exu').value.trim();if(!u)throw Error('Pega el enlace de tu calendario');const r=await api('sync/ext','PUT',{url:u});toast(`Conectado: ${r.n} bloqueo${r.n==1?'':'s'} encontrados`);syncScreen()}
+async function extNow(){const r=await api('sync/ext-now','POST');toast(`Revisado: ${r.n} bloqueo${r.n==1?'':'s'}`);syncScreen()}
+async function extOff(){if(!confirm('¿Desconectar tu calendario personal? Sus eventos dejarán de bloquear las reservas.'))return;await api('sync/ext','PUT',{url:''});toast('Calendario desconectado');syncScreen()}
 async function myHours(){const av=await api('availability'),me=C.barbers.find(b=>b.id==U.id);if(!$('#mh'))return;
  $('#mh').innerHTML=`<h2 class="h2">Mi horario</h2><div class="card">${[1,2,3,4,5,6,0].map(i=>{const r=av.find(x=>x.weekday==i);return`<div class="rowi"><span>${D[i]}</span><b class="v">${r?h12(r.start)+' – '+h12(r.end):'<small>No trabaja</small>'}</b></div>`}).join('')}
  <h3>Almuerzo</h3><div class="row"><input id="lu" type="time" aria-label="Hora de almuerzo" value="${me?.lunch||''}"><button onclick="T(saveLunch)">Guardar</button></div><small>Se bloquea cada día en las reservas. Vacío = sin almuerzo. Para cambiar tu horario, habla con el administrador.</small></div>`}
