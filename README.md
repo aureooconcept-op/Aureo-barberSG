@@ -13,6 +13,7 @@ Sistema de gestión de la barbería: reservas públicas (QR), registro de cortes
 | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Base de datos. |
 | `SHOP_WHATSAPP` | Número del negocio (ej. `573001234567`) para el botón de WhatsApp. |
 | `GOOGLE_SCRIPT_URL`, `GOOGLE_SCRIPT_SECRET` | Opcional: espejo en Google Sheets. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Opcional: llaves de los avisos push. Si no están, la app las genera sola la primera vez y las guarda en la base de datos. |
 | `EXPORT_KEY` | Opcional: exportar CSV con `?key=`. |
 
 La función corre en `gru1` (São Paulo): crea la base de Turso en la región más cercana para que cada consulta sea rápida.
