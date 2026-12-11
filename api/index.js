@@ -273,10 +273,11 @@ const addD = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.ge
 const mon = d => addD(d, -((new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7));
 const MIN = { slot_min: 5, horizon_days: 1, cancel_min: 0 }; // pisos: intervalo 0 dejaría el cálculo de horas en un ciclo sin fin
 const NUM = { rent_weekly: 200000, commission_pct: 10, split_pct: 60, slot_min: 30, horizon_days: 14, notice_min: 60, max_pending: 2, lunch_min: 60, cancel_min: 120 }, STR = ['biz_name', 'biz_nit', 'biz_email', 'biz_phone', 'biz_addr'];
+const STR_DEF = { biz_addr: 'Carrera 30 #80-36, Belén La Palma, Medellín' }; // se usa mientras en Ajustes › Negocio no haya otra
 let CF = null; // caché de ajustes (10 s)
 const cfgGet = async () => (CF && CF.t > Date.now()) ? CF.v : (CF = { t: Date.now() + 10e3, v: await (async () => {
   const c = Object.fromEntries((await Q('SELECT key,value FROM settings')).map(x => [x.key, x.value]));
-  return { ...Object.fromEntries(Object.entries(NUM).map(([k, d]) => { const v = c[k] != null && c[k] !== '' && isFinite(c[k]) ? +c[k] : d; return [k, k in MIN && v < MIN[k] ? d : v]; })), ...Object.fromEntries(STR.map(k => [k, c[k] || ''])) };
+  return { ...Object.fromEntries(Object.entries(NUM).map(([k, d]) => { const v = c[k] != null && c[k] !== '' && isFinite(c[k]) ? +c[k] : d; return [k, k in MIN && v < MIN[k] ? d : v]; })), ...Object.fromEntries(STR.map(k => [k, c[k] || STR_DEF[k] || ''])) };
 })() }).v;
 app.get('/api/settings', auth, adm, A(async (q, r) => r.json({ ...(await cfgGet()), models: await Q("SELECT id,name,model FROM users WHERE role='barbero' AND active=1") })));
 app.put('/api/settings', auth, adm, A(async (q, r) => {
@@ -349,12 +350,13 @@ async function freeSlots(b, date, d, g, skip = 0) { // b = {id, lunch}; skip = c
   return out;
 }
 app.get('/api/public/info', A(async (q, r) => {
-  const [c, g, av, off] = await Promise.all([catalog(), cfgGet(), Q('SELECT DISTINCT barber_id b,weekday w FROM availability'), Q('SELECT DISTINCT COALESCE(barber_id,0) b,date d FROM timeoff WHERE start IS NULL AND date>=?', [today()])]);
+  const [c, g, av, off, hrs] = await Promise.all([catalog(), cfgGet(), Q('SELECT DISTINCT barber_id b,weekday w FROM availability'), Q('SELECT DISTINCT COALESCE(barber_id,0) b,date d FROM timeoff WHERE start IS NULL AND date>=?', [today()]),
+    Q("SELECT a.weekday w,MIN(a.start) s,MAX(a.\"end\") e FROM availability a JOIN users u ON u.id=a.barber_id WHERE u.active=1 AND u.role='barbero' GROUP BY a.weekday")]);
   const open = {}; for (const x of av) (open[x.b] = open[x.b] || []).push(x.w); // días que trabaja cada barbero
   // información pública: la CDN de Vercel la sirve en caché sin despertar la función
   r.set('Cache-Control', 'public, max-age=0, s-maxage=30, stale-while-revalidate=300').json({ services: c.services.filter(x => x.kind == 'corte' && x.active).map(({ id, name, price, duration }) => ({ id, name, price, dur: duration || 30 })),
     extras: Object.fromEntries(c.services.filter(x => x.kind == 'extra').map(x => [x.name, x.price])), xdur: Object.fromEntries(c.services.filter(x => x.kind == 'extra').map(x => [x.name, x.duration || 0])),
-    barbers: c.barbers.map(({ id, name }) => ({ id, name, open: open[id] || [] })), off, cancel: g.cancel_min,
+    barbers: c.barbers.map(({ id, name }) => ({ id, name, open: open[id] || [] })), off, cancel: g.cancel_min, hrs: Object.fromEntries(hrs.map(x => [x.w, [x.s, x.e]])), // horario de la barbería por día (0 = domingo)
     days: g.horizon_days, wa: process.env.SHOP_WHATSAPP || '', biz: { name: g.biz_name, nit: g.biz_nit, email: g.biz_email, phone: g.biz_phone, addr: g.biz_addr } });
 }));
 app.get('/api/public/slots', A(async (q, r) => {
