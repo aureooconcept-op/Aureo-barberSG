@@ -95,6 +95,27 @@ body.pub{background:radial-gradient(640px 320px at 100% -6%,rgba(31,163,122,.2),
 .ghost{margin:0;background:transparent;color:var(--g)}
 .lnk{width:auto;background:none;border:0;color:var(--m);text-decoration:underline;padding:10px}
 .note{color:var(--g);font-size:14px;margin:16px 0 4px}.foot{margin-top:8px}
+/* Bienvenida: logo al centro y la reserva asomando abajo (se agenda deslizando, sin botones) */
+.wel{position:relative;min-height:calc(100vh - 104px);min-height:calc(100svh - 104px);display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;margin:0 -14px 18px;padding:72px 20px 92px}
+.wel::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(58% 42% at 50% 44%,rgba(31,163,122,.17),transparent 72%)}
+.wel-top{position:absolute;top:calc(14px + env(safe-area-inset-top));right:16px}
+.wel .w{font-size:clamp(52px,15.5vw,96px);letter-spacing:.3em;padding-left:.3em}
+.wel .ln{display:block;width:44px;height:2px;margin:30px auto 0;border-radius:2px;background:var(--j)}
+.sl{margin:18px 0 0;font-size:clamp(17px,4.8vw,21px);font-weight:300;letter-spacing:.04em}
+.st{display:inline-flex;align-items:center;gap:9px;margin:14px 0 0;font-size:14px;color:var(--g)}.st i{width:8px;height:8px;border-radius:50%;background:var(--g)}.st.on{color:var(--m)}.st.on i{background:var(--j);box-shadow:0 0 0 4px rgba(31,163,122,.22)}
+.wel-i{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:30px;max-width:100%}
+.pill2{display:inline-flex;align-items:center;gap:8px;max-width:100%;padding:10px 16px;border:1px solid var(--l);border-radius:99px;background:rgba(23,24,25,.4);color:var(--i);text-decoration:none;font-size:14px}
+.pill2 span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pill2:hover{border-color:var(--j)}
+.ic{flex:none;width:17px;height:17px;fill:none;stroke:var(--m);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.cue{white-space:nowrap;position:absolute;left:50%;bottom:14px;transform:translateX(-50%);width:auto;margin:0;padding:8px 14px;display:flex;flex-direction:column;align-items:center;gap:2px;background:none;border:0;color:var(--m);font-size:13px;font-weight:400!important}
+.cue svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;animation:bob 1.8s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(5px)}}@keyframes up{from{opacity:0;transform:translateY(16px)}}@keyframes fd{from{opacity:0}}
+.wel.anim .w{animation:up .9s cubic-bezier(.2,.7,.2,1) both}.wel.anim .ln{animation:fd .8s .35s both}.wel.anim .sl{animation:up .8s .45s both}.wel.anim .st{animation:up .8s .6s both}.wel.anim .wel-i{animation:up .8s .75s both}.wel.anim .cue{animation:fd 1s 1.1s both}
+.dock{transition:transform .3s ease}.pub.top .dock{transform:translateY(110%)}
+.visit{margin:34px 0 8px;padding:22px 20px 18px;border:1px solid var(--l);border-radius:18px;background:var(--sf)}.visit h2{margin:0 0 6px;font-size:24px;font-weight:800;letter-spacing:-.01em}
+.vr{display:flex;gap:12px;align-items:flex-start;padding:14px 0;border-bottom:1px solid var(--l);color:var(--i);text-decoration:none}.vr:last-of-type{border-bottom:0}.vr .ic{margin-top:3px}.vr div{flex:1;min-width:0}.vr b,.vr small{display:block}.vr small{color:var(--m)}
+.hl{display:flex;justify-content:space-between;gap:12px;font-size:14px;padding:2px 0}.hl span:last-child{color:var(--g)}.hl.td span{color:var(--i);font-weight:600}
+.visit .go{margin:12px 0 0}
 /* ---- Panel del equipo ---- */
 .who{width:auto;margin:0;padding:4px 12px 4px 4px;display:flex;align-items:center;gap:8px;border-radius:99px;background:var(--sf);font-size:14px}
 .av.xs{width:26px;height:26px;font-size:12px}
@@ -431,7 +452,31 @@ const slotsHTML=(l,sel,fn,nx,nfn)=>!l.length?`<div class="empty"><b>No quedan ho
  return x.length?`<div class="tg2"><h4>${n}</h4><div class="hrs">${x.map(t=>`<button class="slot" data-slot="${t}" aria-pressed="${sel==t}" onclick="${fn}('${t}')">${h12(t)}</button>`).join('')}</div></div>`:''}).join('');
 const pressed=(a,v)=>document.querySelectorAll(`[${a}]`).forEach(e=>e.setAttribute('aria-pressed',String(e.getAttribute(a)==v)));
 
-async function publicHome(){hd();V('<div class="sk"></div><div class="sk"></div>');
+// ---- Bienvenida ----
+const IC2={pin:'<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',wa:'<path d="M20 11.5a8 8 0 0 1-11.7 7.1L4 20l1.4-4.1A8 8 0 1 1 20 11.5z"/><path d="M9 9.5c.3 2 1.8 3.6 3.9 4.2l1.1-1 1.6.7-.4 1.3c-3.6.2-6.9-2.9-6.9-6.4l1.3-.4.7 1.6z"/>',clk:'<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>'},
+ ico=k=>`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC2[k]}</svg>`,
+ DL=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'],
+ mapU=a=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(a),
+ waN=()=>{let n=String(PI.wa||PI.biz?.phone||'').replace(/\D/g,'');if(n.length==10)n='57'+n;return n.length>=11?n:''},
+ shopH=d=>{const h=(PI.hrs||{})[new Date(d+'T00:00:00Z').getUTCDay()];return h&&!(PI.off||[]).some(o=>o.d==d&&!+o.b)?h:null},
+ shopSt=()=>{if(!PI.hrs||!Object.keys(PI.hrs).length)return null;const t=today(),n=new Date(Date.now()-5*36e5),m=n.getUTCHours()*60+n.getUTCMinutes(),h=shopH(t);
+  if(h&&m<hm(h[1]))return m<hm(h[0])?{t:`Hoy abrimos a las ${h12(h[0])}`}:{on:1,t:`Abierto ahora · hasta las ${h12(h[1])}`};
+  for(let i=1;i<8;i++){const d=addD(t,i),x=shopH(d);if(x)return{t:`Cerrado ahora · abrimos ${i==1?'mañana':'el '+DL[new Date(d+'T00:00:00Z').getUTCDay()]} a las ${h12(x[0])}`}}return null},
+ hrsRows=()=>{const td=new Date(today()+'T00:00:00Z').getUTCDay(),o=[1,2,3,4,5,6,0],H=PI.hrs||{},g=[];
+  for(const w of o){const h=H[w],k=h?h12(h[0])+' – '+h12(h[1]):'Cerrado',l=g[g.length-1];if(l&&l.k==k)l.w.push(w);else g.push({k,w:[w]})}
+  return g.map(x=>`<div class="hl${x.w.includes(td)?' td':''}"><span>${D[x.w[0]]}${x.w.length>1?' – '+D[x.w[x.w.length-1]]:''}</span><span>${x.k}</span></div>`).join('')},
+ hero=()=>{const st=shopSt(),w=waN(),ad=PI.biz?.addr;return`<section class="wel${bk.seen?'':' anim'}" id="hero"><div class="wel-top"><button class="in" onclick="login()">Ingresar</button></div>
+ ${LOGO}<span class="ln"></span><p class="sl">Sin ruido. Con identidad.</p>${st?`<p class="st${st.on?' on':''}"><i></i>${st.t}</p>`:''}
+ <div class="wel-i">${ad?`<a class="pill2" target="_blank" rel="noopener" href="${mapU(ad)}">${ico('pin')}<span>${esc(ad)}</span></a>`:''}${w?`<a class="pill2" target="_blank" rel="noopener" href="https://wa.me/${w}">${ico('wa')}<span>WhatsApp</span></a>`:''}</div>
+ <button class="cue" onclick="bkTop(1)" aria-label="Bajar para agendar">Desliza para agendar tu cita<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button></section>`},
+ visit=()=>{const w=waN(),ad=PI.biz?.addr;return`<section class="visit"><h2>Visítanos</h2>
+ ${ad?`<a class="vr" target="_blank" rel="noopener" href="${mapU(ad)}">${ico('pin')}<div><b>${esc(ad)}</b><small>Ver en el mapa</small></div></a>`:''}
+ ${PI.hrs&&Object.keys(PI.hrs).length?`<div class="vr">${ico('clk')}<div><b>Horario</b>${hrsRows()}</div></div>`:''}
+ ${w?`<a class="go alt" target="_blank" rel="noopener" href="https://wa.me/${w}">Escríbenos por WhatsApp</a>`:''}</section>`},
+ bkTop=sm=>{const e=$('#bk');if(e)scrollTo({top:e.getBoundingClientRect().top+scrollY-10,behavior:sm?'smooth':'auto'})},
+ heroSc=()=>{const h=$('#hero');document.body.classList.toggle('top',!!h&&scrollY<h.offsetHeight*.55)};
+addEventListener('scroll',heroSc,{passive:true});
+async function publicHome(){hd();scrollTo(0,0);V('<div class="sk"></div><div class="sk"></div>');
  try{PI=PI||await api('public/info')}catch(e){return V(pubTop()+'<div class="empty"><b>No pudimos cargar las reservas</b><button class="in" onclick="publicHome()">Intentar de nuevo</button></div>')}
  bk={step:0,s:PI.services[0]?.id,bd:0,m:0,b:0,d:null,t:null,n:'',p:''};history.replaceState({bk:0},'');bkR()}
 const S1=()=>`<div class="list" role="group" aria-label="Servicio">${PI.services.map(s=>`<button class="opt" data-s="${s.id}" aria-pressed="${bk.s==s.id}" onclick="bkSet('s',${s.id})"><span class="rd"></span><span class="nm"><b>${esc(s.name)}</b><small>${s.dur} min</small></span><span class="pr">${$m(s.price)}</span></button>`).join('')}</div>
@@ -446,15 +491,15 @@ const S4=()=>`<div class="tkm">${ticket(bkT())}</div><div class="fm">
  <input id="hp" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px">
  <label class="ck"><input id="pc" type="checkbox"><span>Autorizo el tratamiento de mis datos según la <a href="#privacidad" target="_blank">Política de privacidad</a>, para gestionar mi cita y enviarme recordatorios.</span></label></div>`;
 function bkR(){const k=bk.step;
- V(pubTop(`<button class="in" onclick="login()">Ingresar</button>`)+`<div class="bkw"><div>
+ V(hero()+`<div class="bkw" id="bk"><div>
  <div class="prog" aria-hidden="true">${STEP.map((_,i)=>`<i class="${i<=k?'on':''}"></i>`).join('')}</div>
  <div class="sh">${k?`<button class="bk-b" onclick="history.back()" aria-label="Paso anterior">‹</button>`:''}<div><small>Paso ${k+1} de 4</small><h1>${STEP[k]}</h1></div></div>
  <div id="stp">${[S1,S2,S3,S4][k]()}</div></div><aside class="side">${ticket(bkT())}</aside></div>
  <div class="dock"><div class="dk"></div><button class="go" id="next" onclick="${k==3?'T(book)':'bkNext()'}">${k==3?'Confirmar cita':'Continuar'}</button></div>
- <p class="c foot"><small><a href="#privacidad" target="_blank">Política de privacidad</a></small></p>`);
- bkUpd();if(k==2)T(bkDays)}
+ ${visit()}<p class="c foot"><small><a href="#privacidad" target="_blank">Política de privacidad</a></small></p>`);
+ bk.seen=1;bkUpd();heroSc();if(k==2)T(bkDays)}
 function bkUpd(){const n=$('#next');if(!n)return;$('.dk').innerHTML=`<b>${$m(bkTot())}</b><small>${esc(bkWhat())} · ${bkDur()} min</small>`;$('.side').innerHTML=ticket(bkT());n.disabled=bk.step==2&&!bk.t}
-function bkGo(n){bk.step=n;history.pushState({bk:n},'');bkR();scrollTo(0,0)}
+function bkGo(n){bk.step=n;history.pushState({bk:n},'');bkR();bkTop()}
 function bkNext(){if(bk.step==0&&!bk.s)return toast('Elige un servicio');if(bk.step==2&&!bk.t)return toast('Elige una hora');bkGo(bk.step+1)}
 function bkSet(k,v){bk[k]=v;if(k!='t')bk.t=null;
  if(k=='s')pressed('data-s',v);if(k=='bd'||k=='m')document.querySelector(`[data-x="${k}"]`).setAttribute('aria-pressed',String(!!v));
@@ -468,14 +513,14 @@ async function bkSlots(){const k=JSON.stringify([bk.b,bk.s,bk.d,bk.bd,bk.m]);bk.
  let r;try{r=await api(`public/slots?barber=${bk.b}&date=${bk.d}&beard=${bk.bd}&mask=${bk.m}&service=${bk.s}`)}catch(e){if(bk.key==k&&$('#slots'))$('#slots').innerHTML=failBox(e.message,'T(bkSlots)');return}if(bk.key!=k||!$('#slots'))return;
  $('#slots').innerHTML=slotsHTML(r.slots,bk.t,'bkPick',nextOpen(bk.d,PI.days,bk.b),'bkDay')}
 function bkPick(t){bkSet('t',t)}
-addEventListener('popstate',e=>{if(bk&&$('.bkw')&&e.state&&e.state.bk!=null){bk.step=e.state.bk;bkR()}});
+addEventListener('popstate',e=>{if(bk&&$('.bkw')&&e.state&&e.state.bk!=null){bk.step=e.state.bk;bkR();bkTop()}});
 async function book(){if(!bk.d||!bk.t)throw Error('Elige el día y la hora');const name=$('#pn').value.trim(),pp=$('#pp').value.replace(/\D/g,'');
  if(name.length<2)throw Error('Escribe tu nombre');if(pp.length!=10&&!(pp.length==12&&pp.startsWith('57')))throw Error('Revisa tu celular: son 10 dígitos');if(!$('#pc').checked)throw Error('Marca la autorización de datos para continuar');
  const px=pp.length==10?'57'+pp:pp,b=$('#next');b.disabled=true;b.textContent='Reservando…';
  let r;try{r=await api('public/book','POST',{barber:bk.b,service_id:bk.s,beard:bk.bd,mask:bk.m,date:bk.d,time:bk.t,name,phone:pp,consent:1,hp:$('#hp').value})}
  catch(e){b.disabled=false;b.textContent='Confirmar cita';if(/tomada/.test(e.message)){bk.t=null;toast(e.message,4000);return bkGo(2)}throw e}
  const url=location.origin+'/#cita='+r.token;LB={...bkT(),bar:r.barber||bkBar(),dur:r.dur||bkDur(),url,k:r.token};bk=null;
- V(pubTop()+`<div class="done"><h1>¡Listo, ${esc(name.split(' ')[0])}!</h1><p>Tu cita quedó reservada. Te esperamos.</p>${ticket({...LB,ok:1})}
+ scrollTo(0,0);document.body.classList.remove('top');V(pubTop()+`<div class="done"><h1>¡Listo, ${esc(name.split(' ')[0])}!</h1><p>Tu cita quedó reservada. Te esperamos.</p>${ticket({...LB,ok:1})}
  <div class="acts"><button class="go" onclick="ics()">Agregar a mi calendario</button>
  <a class="go alt" target="_blank" href="https://wa.me/${px}?text=${encodeURIComponent('Mi cita en ÁUREO, '+longD(LB.d)+' a las '+h12(LB.t)+'. Para cambiarla o cancelarla: '+url)}">Guardar el enlace en mi WhatsApp</a>
  ${PI.wa?`<a class="go alt" target="_blank" href="https://wa.me/${PI.wa}?text=${encodeURIComponent('Hola, tengo una cita el '+longD(LB.d)+' a las '+h12(LB.t))}">Escribir a la barbería</a>`:''}</div>

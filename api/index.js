@@ -349,12 +349,13 @@ async function freeSlots(b, date, d, g, skip = 0) { // b = {id, lunch}; skip = c
   return out;
 }
 app.get('/api/public/info', A(async (q, r) => {
-  const [c, g, av, off] = await Promise.all([catalog(), cfgGet(), Q('SELECT DISTINCT barber_id b,weekday w FROM availability'), Q('SELECT DISTINCT COALESCE(barber_id,0) b,date d FROM timeoff WHERE start IS NULL AND date>=?', [today()])]);
+  const [c, g, av, off, hrs] = await Promise.all([catalog(), cfgGet(), Q('SELECT DISTINCT barber_id b,weekday w FROM availability'), Q('SELECT DISTINCT COALESCE(barber_id,0) b,date d FROM timeoff WHERE start IS NULL AND date>=?', [today()]),
+    Q("SELECT a.weekday w,MIN(a.start) s,MAX(a.\"end\") e FROM availability a JOIN users u ON u.id=a.barber_id WHERE u.active=1 AND u.role='barbero' GROUP BY a.weekday")]);
   const open = {}; for (const x of av) (open[x.b] = open[x.b] || []).push(x.w); // días que trabaja cada barbero
   // información pública: la CDN de Vercel la sirve en caché sin despertar la función
   r.set('Cache-Control', 'public, max-age=0, s-maxage=30, stale-while-revalidate=300').json({ services: c.services.filter(x => x.kind == 'corte' && x.active).map(({ id, name, price, duration }) => ({ id, name, price, dur: duration || 30 })),
     extras: Object.fromEntries(c.services.filter(x => x.kind == 'extra').map(x => [x.name, x.price])), xdur: Object.fromEntries(c.services.filter(x => x.kind == 'extra').map(x => [x.name, x.duration || 0])),
-    barbers: c.barbers.map(({ id, name }) => ({ id, name, open: open[id] || [] })), off, cancel: g.cancel_min,
+    barbers: c.barbers.map(({ id, name }) => ({ id, name, open: open[id] || [] })), off, cancel: g.cancel_min, hrs: Object.fromEntries(hrs.map(x => [x.w, [x.s, x.e]])), // horario de la barbería por día (0 = domingo)
     days: g.horizon_days, wa: process.env.SHOP_WHATSAPP || '', biz: { name: g.biz_name, nit: g.biz_nit, email: g.biz_email, phone: g.biz_phone, addr: g.biz_addr } });
 }));
 app.get('/api/public/slots', A(async (q, r) => {
