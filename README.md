@@ -14,6 +14,7 @@ Sistema de gestión de la barbería: reservas públicas (QR), registro de cortes
 | `SHOP_WHATSAPP` | Número del negocio (ej. `573001234567`) para el botón de WhatsApp. |
 | `GOOGLE_SCRIPT_URL`, `GOOGLE_SCRIPT_SECRET` | Opcional: espejo en Google Sheets. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Opcional: llaves de los avisos push. Si no están, la app las genera sola la primera vez y las guarda en la base de datos. |
+| `GMAIL_USER`, `GMAIL_APP_PASSWORD` | Opcional: cuenta de Gmail que envía a cada barbero sus citas como invitación de calendario (gratis). La contraseña es una "contraseña de aplicación" de Google, no la clave normal. También sirve `SMTP_URL` + `MAIL_FROM` con otro proveedor. |
 | `EXPORT_KEY` | Opcional: exportar CSV con `?key=`. |
 
 La función corre en `gru1` (São Paulo): crea la base de Turso en la región más cercana para que cada consulta sea rápida.
