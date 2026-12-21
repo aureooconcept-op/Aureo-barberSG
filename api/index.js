@@ -58,6 +58,7 @@ const migrate = async S => {
   if (!S.has('timeoff')) st.push('CREATE TABLE IF NOT EXISTS timeoff(id INTEGER PRIMARY KEY,barber_id INT,date TEXT,start TEXT,"end" TEXT,note TEXT,by INT)', 'CREATE INDEX IF NOT EXISTS i_off ON timeoff(date)');
   if (!S.has('payouts')) st.push('CREATE TABLE IF NOT EXISTS payouts(id INTEGER PRIMARY KEY,barber_id INT,week TEXT,amount REAL,paid_at TEXT,by INT,UNIQUE(barber_id,week))');
   if (!has('users', 'cal_token')) st.push('ALTER TABLE users ADD COLUMN cal_token TEXT', 'ALTER TABLE users ADD COLUMN ext_url TEXT', 'ALTER TABLE users ADD COLUMN ext_at INT', 'ALTER TABLE users ADD COLUMN ext_err TEXT');
+  if (!has('users', 'email')) st.push('ALTER TABLE users ADD COLUMN email TEXT', 'ALTER TABLE appointments ADD COLUMN inv_seq INT DEFAULT 0');
   if (!S.has('push_subs')) st.push('CREATE TABLE IF NOT EXISTS push_subs(id INTEGER PRIMARY KEY,user_id INT,endpoint TEXT UNIQUE,p256dh TEXT,auth TEXT,created_at TEXT)');
   if (!S.has('ext_busy')) st.push('CREATE TABLE IF NOT EXISTS ext_busy(barber_id INT,s TEXT,e TEXT)', 'CREATE INDEX IF NOT EXISTS i_ext ON ext_busy(barber_id,s)');
   if (!S.has('settings')) st.push('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT)');
@@ -227,7 +228,7 @@ app.get('/api/clients/:id', auth, adm, A(async (q, r) => {
     Q("SELECT a.starts_at,a.status,u.name barber FROM appointments a JOIN users u ON u.id=a.barber_id WHERE a.client_id=? ORDER BY a.starts_at DESC LIMIT 20", [q.params.id])]);
   if (!c) return r.status(404).json({ error: 'Cliente no encontrado' }); r.json({ ...c, cuts, appts });
 }));
-app.get('/api/users', auth, adm, A(async (q, r) => r.json(await Q('SELECT id,name,username,role,active FROM users ORDER BY role,name'))));
+app.get('/api/users', auth, adm, A(async (q, r) => r.json(await Q('SELECT id,name,username,role,active,email FROM users ORDER BY role,name'))));
 
 // ---- Reportes y proyecciones (barbero: solo lo suyo) ----
 const fit = y => { // regresión lineal simple sobre valores mensuales
@@ -383,7 +384,7 @@ app.post('/api/public/book', A(async (q, r) => {
       args: { b: x.id, c: cid, s: start, d, n: 'Web · ' + what, k: token, sv: s.id, bd: b.beard ? 1 : 0, m: b.mask ? 1 : 0, e: b.date + 'T' + fm(t + d) } });
     if (i.rowsAffected) {
       await db.execute({ sql: 'UPDATE clients SET consent_at=COALESCE(consent_at,?),consent_v=COALESCE(consent_v,?) WHERE id=?', args: [ts(), POL_V, cid] }); // constancia de la autorización
-      mirror('Citas', [ts(), b.date + ' ' + b.time, x.name, name, p, what]); notify(q, x.id, apMsg('new', { starts_at: start, client: name, notes: what, barber: x.name }));
+      mirror('Citas', [ts(), b.date + ' ' + b.time, x.name, name, p, what]); notify(q, x.id, apMsg('new', { starts_at: start, client: name, notes: what, barber: x.name })); invite(q, Number(i.lastInsertRowid), 'new');
       return r.json({ ok: 1, barber: x.name, dur: d, token });
     }
   }
@@ -398,7 +399,7 @@ app.post('/api/public/cancel', A(async (q, r) => {
   const [a, g] = await Promise.all([apptBy(q.body.t), cfgGet()]); if (!a || a.status != 'pendiente') return r.status(404).json({ error: 'La cita ya no está activa' });
   if (minsTo(a.starts_at) < g.cancel_min) return r.status(409).json({ error: 'Ya no se puede cancelar en línea. Escríbenos por WhatsApp.' });
   await db.execute({ sql: "UPDATE appointments SET status='cancelada' WHERE id=?", args: [a.id] });
-  mirror('Citas', [ts(), a.starts_at.replace('T', ' '), a.barber, a.client || '', a.phone || '', 'CANCELADA · ' + (a.notes || '')]); notify(q, a.barber_id, apMsg('cancel', a)); r.json({ ok: 1 });
+  mirror('Citas', [ts(), a.starts_at.replace('T', ' '), a.barber, a.client || '', a.phone || '', 'CANCELADA · ' + (a.notes || '')]); notify(q, a.barber_id, apMsg('cancel', a)); invite(q, a.id, 'cancel'); r.json({ ok: 1 });
 }));
 app.post('/api/public/resched', A(async (q, r) => {
   const b = q.body, [a, g, c] = await Promise.all([apptBy(b.t), cfgGet(), catalog()]); if (!a || a.status != 'pendiente') return r.status(404).json({ error: 'La cita ya no está activa' });
@@ -410,7 +411,7 @@ app.post('/api/public/resched', A(async (q, r) => {
     args: { s: b.date + 'T' + b.time, id: a.id, b: a.barber_id, e: b.date + 'T' + fm(t + d) } });
   if (!i.rowsAffected) return r.status(409).json({ error: 'Esa hora acaba de ser tomada. Elige otra.' });
   mirror('Citas', [ts(), b.date + ' ' + b.time, a.barber, a.client || '', a.phone || '', 'REAGENDADA (antes ' + a.starts_at.replace('T', ' ') + ')']);
-  notify(q, a.barber_id, apMsg('moved', { ...a, starts_at: b.date + 'T' + b.time, from: a.starts_at })); r.json({ ok: 1 });
+  notify(q, a.barber_id, apMsg('moved', { ...a, starts_at: b.date + 'T' + b.time, from: a.starts_at })); invite(q, a.id, 'moved'); r.json({ ok: 1 });
 }));
 app.put('/api/lunch', auth, A(async (q, r) => { // el barbero fija su almuerzo; el admin el de cualquiera
   const id = isA(q) ? +q.body.barber_id : q.u.id, v = /^\d\d:\d\d$/.test(q.body.lunch || '') ? q.body.lunch : null; if (!id) return r.status(400).json({ error: 'Falta el barbero' });
@@ -431,12 +432,12 @@ app.post('/api/appointments', auth, A(async (q, r) => {
   const i = await db.execute({ sql: `INSERT INTO appointments(barber_id,client_id,starts_at,dur,notes,token,svc,beard,mask) SELECT :b,:c,:s,:d,:n,:k,:sv,:bd,:m WHERE NOT EXISTS(SELECT 1 FROM appointments a WHERE a.barber_id=:b AND a.status='pendiente' AND datetime(a.starts_at)<datetime(:e) AND datetime(a.starts_at,'+'||COALESCE(a.dur,30)||' minutes')>datetime(:s))`,
     args: { b: bar, c: await client(String(b.name || '').trim().slice(0, 60), b.phone), s: st, d, n: 'Equipo · ' + what, k: cr.randomBytes(12).toString('base64url'), sv: s.id, bd: b.beard ? 1 : 0, m: b.mask ? 1 : 0, e: b.date + 'T' + fm(hm(b.time) + d) } });
   if (!i.rowsAffected) return r.status(409).json({ error: 'Ese horario se cruza con otra cita del barbero' });
-  notify(q, bar, apMsg('new', { starts_at: st, client: String(b.name || '').trim() || 'Sin nombre', notes: what, barber: c.barbers.find(x => x.id == bar)?.name || '' })); r.json({ ok: 1 });
+  notify(q, bar, apMsg('new', { starts_at: st, client: String(b.name || '').trim() || 'Sin nombre', notes: what, barber: c.barbers.find(x => x.id == bar)?.name || '' })); invite(q, Number(i.lastInsertRowid), 'new'); r.json({ ok: 1 });
 }));
 app.delete('/api/appointments/:id', auth, A(async (q, r) => {
   const a = await one("SELECT a.barber_id,a.starts_at,a.notes,u.name barber,c.name client FROM appointments a JOIN users u ON u.id=a.barber_id LEFT JOIN clients c ON c.id=a.client_id WHERE a.id=? AND a.status='pendiente' AND (?=1 OR a.barber_id=?)", [q.params.id, isA(q), q.u.id]);
   await db.execute({ sql: "UPDATE appointments SET status='cancelada' WHERE id=? AND (?=1 OR barber_id=?)", args: [q.params.id, isA(q), q.u.id] });
-  if (a) notify(q, a.barber_id, apMsg('cancel', a)); r.json({ ok: 1 });
+  if (a) { notify(q, a.barber_id, apMsg('cancel', a)); invite(q, +q.params.id, 'cancel'); } r.json({ ok: 1 });
 }));
 app.get('/api/availability', auth, A(async (q, r) => r.json(await Q('SELECT id,barber_id,weekday,start,"end" AS "end" FROM availability WHERE ?=1 OR barber_id=?', [isA(q), q.u.id]))));
 app.put('/api/availability', auth, adm, A(async (q, r) => {
@@ -453,8 +454,9 @@ app.post('/api/users', auth, adm, A(async (q, r) => {
   const e = await one('SELECT id FROM users WHERE username=?', [un]), id = +b.id || null;
   if (e && e.id != id) return r.status(409).json({ error: 'Ese usuario ya existe. Elige otro.' });
   if (id == q.u.id && (!b.active || role != 'admin')) return r.status(400).json({ error: 'No puedes desactivarte ni quitarte el rol de administrador' });
-  if (id) await db.execute({ sql: 'UPDATE users SET name=?,username=?,role=?,active=?' + (b.password ? ',pass=?,must_change=1' : '') + ' WHERE id=?', args: [nm, un, role, b.active ? 1 : 0, ...(b.password ? [hash(b.password)] : []), id] });
-  else await db.execute({ sql: 'INSERT INTO users(name,username,pass,role,must_change) VALUES(?,?,?,?,1)', args: [nm, un, hash(b.password || DEF_PASS), role] });
+  const em = String(b.email || '').trim().toLowerCase() || null; if (em && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return r.status(400).json({ error: 'Revisa el correo' });
+  if (id) await db.execute({ sql: 'UPDATE users SET name=?,username=?,role=?,active=?,email=?' + (b.password ? ',pass=?,must_change=1' : '') + ' WHERE id=?', args: [nm, un, role, b.active ? 1 : 0, em, ...(b.password ? [hash(b.password)] : []), id] });
+  else await db.execute({ sql: 'INSERT INTO users(name,username,pass,role,must_change,email) VALUES(?,?,?,?,1,?)', args: [nm, un, hash(b.password || DEF_PASS), role, em] });
   CAT = null; UC.clear(); r.json({ ok: 1 });
 }));
 
@@ -603,8 +605,8 @@ const apMsg = (kind, a) => { // a = {starts_at, client, notes, barber, from}
 
 // ----- Pantalla "Calendario y avisos" -----
 app.get('/api/sync', auth, A(async (q, r) => {
-  const [tok, k, u, n, subs] = await Promise.all([calTok(q.u), vapid(), one('SELECT ext_url,ext_at,ext_err FROM users WHERE id=?', [q.u.id]), one('SELECT COUNT(*) n FROM ext_busy WHERE barber_id=? AND e>=?', [q.u.id, loc(Date.now())]), Q('SELECT endpoint FROM push_subs WHERE user_id=?', [q.u.id])]);
-  r.json({ cal: origin(q) + '/api/cal/' + tok + '.ics', key: k.publicKey, subs: subs.map(s => s.endpoint), ext: { on: !!u?.ext_url, host: u?.ext_url ? new URL(u.ext_url).hostname : '', at: u?.ext_at || null, err: u?.ext_err || '', n: n.n } });
+  const [tok, k, u, n, subs] = await Promise.all([calTok(q.u), vapid(), one('SELECT ext_url,ext_at,ext_err,email FROM users WHERE id=?', [q.u.id]), one('SELECT COUNT(*) n FROM ext_busy WHERE barber_id=? AND e>=?', [q.u.id, loc(Date.now())]), Q('SELECT endpoint FROM push_subs WHERE user_id=?', [q.u.id])]);
+  r.json({ mail: { on: mailOn(), email: u?.email || '' }, cal: origin(q) + '/api/cal/' + tok + '.ics', key: k.publicKey, subs: subs.map(s => s.endpoint), ext: { on: !!u?.ext_url, host: u?.ext_url ? new URL(u.ext_url).hostname : '', at: u?.ext_at || null, err: u?.ext_err || '', n: n.n } });
 }));
 app.post('/api/sync/cal-reset', auth, A(async (q, r) => {
   await db.execute({ sql: 'UPDATE users SET cal_token=? WHERE id=?', args: [cr.randomBytes(18).toString('base64url'), q.u.id] }); r.json({ ok: 1 });
@@ -628,6 +630,54 @@ app.post('/api/push/test', auth, A(async (q, r) => {
   const subject = subj(q, await cfgGet());
   const res = await Promise.allSettled(subs.map(s => webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ title: 'ÁUREO · Avisos activados', body: 'Así te llegarán las citas nuevas, cambios y cancelaciones.', url: '/' }), { vapidDetails: { subject, ...k }, TTL: 600 })));
   r.json({ ok: 1, sent: res.filter(x => x.status == 'fulfilled').length });
+}));
+
+// ----- 4) Invitación de calendario al correo del barbero -----
+// Cada cita nueva, movida o cancelada llega como invitación (.ics) a su correo: Gmail/Google Calendar e iCloud
+// la ponen sola en su calendario principal (con sus recordatorios) y el correo le avisa al instante.
+// Se activa con GMAIL_USER + GMAIL_APP_PASSWORD (gratis) o con SMTP_URL; sin eso no se envía nada.
+const nodemailer = require('nodemailer');
+const MAIL_FROM = process.env.GMAIL_USER || process.env.MAIL_FROM || '';
+let MT = null;
+const mailer = () => MT || (MT = process.env.SMTP_URL ? nodemailer.createTransport(process.env.SMTP_URL)
+  : process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD ? nodemailer.createTransport({ service: 'gmail', auth: { user: process.env.GMAIL_USER, pass: process.env.GMAIL_APP_PASSWORD.replace(/\s/g, '') } }) : null);
+const mailOn = () => !!(MAIL_FROM && (process.env.SMTP_URL || process.env.GMAIL_APP_PASSWORD));
+const okMail = e => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e || '');
+function invite(q, apptId, kind) { // kind: new | moved | cancel
+  if (!mailOn() || !apptId) return;
+  const job = (async () => {
+    const a = await one(`SELECT a.id,a.starts_at,COALESCE(a.dur,30) dur,a.notes,COALESCE(a.inv_seq,0) seq,u.name barber,u.email,c.name client,c.phone FROM appointments a JOIN users u ON u.id=a.barber_id LEFT JOIN clients c ON c.id=a.client_id WHERE a.id=?`, [apptId]);
+    if (!a || !okMail(a.email)) return;
+    const seq = a.seq + (kind == 'new' ? 0 : 1), g = await cfgGet(), host = origin(q), w = what(a.notes), cancel = kind == 'cancel';
+    await db.execute({ sql: 'UPDATE appointments SET inv_seq=? WHERE id=?', args: [seq, a.id] });
+    const end = new Date(Date.parse(a.starts_at.slice(0, 16) + ':00Z') + a.dur * 6e4).toISOString().slice(0, 16), now = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+    const desc = [`Cliente: ${a.client || 'Sin nombre'}`, a.phone ? `Celular: +${a.phone}` : '', `Servicio: ${w} (${a.dur} min)`, /^Web/.test(a.notes || '') ? 'Reservada por la web' : 'Agendada por el equipo', `Panel: ${host}`].filter(Boolean).join('\n');
+    const ln = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//AUREO//Citas//ES', 'CALSCALE:GREGORIAN', 'METHOD:' + (cancel ? 'CANCEL' : 'REQUEST'), 'BEGIN:VEVENT',
+      'UID:aureo-inv-' + a.id + '@aureo', 'SEQUENCE:' + seq, 'DTSTAMP:' + now, 'DTSTART:' + icsT(a.starts_at), 'DTEND:' + icsT(end),
+      'SUMMARY:' + icsEsc('✂ ' + (a.client || 'Cliente') + ' · ' + w), 'DESCRIPTION:' + icsEsc(desc), 'LOCATION:' + icsEsc('ÁUREO' + (g.biz_addr ? ' · ' + g.biz_addr : '')),
+      'ORGANIZER;CN="ÁUREO Barbería":mailto:' + MAIL_FROM, 'ATTENDEE;CN="' + String(a.barber).replace(/["\r\n]/g, '') + '";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;RSVP=FALSE:mailto:' + a.email,
+      'STATUS:' + (cancel ? 'CANCELLED' : 'CONFIRMED'), 'TRANSP:OPAQUE'];
+    if (!cancel) ln.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT15M', 'DESCRIPTION:' + icsEsc('En 15 min: ' + (a.client || 'cliente') + ' · ' + w), 'END:VALARM');
+    ln.push('END:VEVENT', 'END:VCALENDAR');
+    const ics = ln.map(icsFold).join('\r\n') + '\r\n', d = fmtD(a.starts_at);
+    const subject = (kind == 'new' ? 'Nueva cita · ' : kind == 'moved' ? 'Cita movida · ahora ' : 'Cita cancelada · ') + d + ' · ' + (a.client || 'Cliente');
+    const text = `${kind == 'new' ? 'Tienes una cita nueva' : kind == 'moved' ? 'Una cita cambió de hora' : 'Se canceló una cita; el espacio quedó libre'}.\n\n${d}\n${desc}\n\nYa quedó ${cancel ? 'quitada de' : 'en'} tu calendario.`;
+    await mailer().sendMail({ from: { name: 'ÁUREO Barbería', address: MAIL_FROM }, to: { name: a.barber, address: a.email }, subject, text,
+      html: `<div style="font-family:Arial,sans-serif;font-size:15px;color:#2b2e30"><p style="font-size:18px;margin:0 0 6px"><b>${subject}</b></p><p style="margin:0 0 14px;color:#5c6163">${text.split('\n')[0]}</p><p style="margin:0">${desc.split('\n').map(l => l.replace(/&/g, '&amp;').replace(/</g, '&lt;')).join('<br>')}</p></div>`,
+      icalEvent: { method: cancel ? 'CANCEL' : 'REQUEST', filename: 'cita.ics', content: ics } });
+  })().catch(e => console.error('Invitación:', e.message));
+  try { waitUntil(job); } catch (e) {}
+  return job;
+}
+app.put('/api/sync/email', auth, A(async (q, r) => {
+  const e = String(q.body.email || '').trim().toLowerCase(); if (e && !okMail(e)) return r.status(400).json({ error: 'Revisa el correo' });
+  await db.execute({ sql: 'UPDATE users SET email=? WHERE id=?', args: [e || null, q.u.id] }); UC.clear(); r.json({ ok: 1 });
+}));
+app.post('/api/sync/email-test', auth, A(async (q, r) => {
+  if (!mailOn()) return r.status(400).json({ error: 'Falta configurar el correo que envía las invitaciones' });
+  const u = await one('SELECT email,name FROM users WHERE id=?', [q.u.id]); if (!okMail(u?.email)) return r.status(400).json({ error: 'Primero guarda tu correo' });
+  await mailer().sendMail({ from: { name: 'ÁUREO Barbería', address: MAIL_FROM }, to: u.email, subject: 'ÁUREO · Invitaciones activadas', text: `Hola ${u.name.split(' ')[0]}, desde ahora cada cita nueva, cambio o cancelación te llega a este correo y queda en tu calendario.` });
+  r.json({ ok: 1 });
 }));
 
 module.exports = app;
