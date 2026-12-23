@@ -115,7 +115,8 @@ test('el calendario personal no puede apuntar a direcciones internas', async () 
 
 test('los errores internos no muestran detalles técnicos', async () => {
   const adm = client(); await adm.login('admin1', 'clave-admin1');
-  const r = await adm.call('catalog/services', 'PUT', { items: 'no-es-lista' }); // provoca una excepción en el servidor
+  assert.equal((await adm.call('catalog/services', 'PUT', { items: 'no-es-lista' })).status, 400); // entrada inválida: se rechaza con un mensaje claro
+  const r = await adm.call('stats?from=no-es-fecha&to=tampoco'); // provoca una excepción en el servidor
   assert.equal(r.status, 500); assert.equal(r.body.error, 'Algo salió mal en el servidor. Intenta de nuevo.');
 });
 

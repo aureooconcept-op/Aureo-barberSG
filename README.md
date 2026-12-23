@@ -30,8 +30,19 @@ Colores definidos como variables CSS en `public/index.html` (`:root`): carbón `
 ```bash
 npm install
 INIT_PASS=prueba123 npm start   # http://localhost:3000 · usuario admin1 / prueba123 (pide cambiarla)
-npm test                        # pruebas de seguridad sobre una base temporal
+npm test                        # pruebas de seguridad y de separación entre negocios (base temporal)
 ```
+
+## Varios negocios en el mismo sistema
+
+Cada dato (clientes, servicios, productos, cortes, ventas, citas, horarios, ausencias, pagos) pertenece a un negocio
+(`business_id`). ÁUREO es el negocio 1. El servidor toma el negocio de la sesión de la persona (su acceso en `memberships`)
+y **todas** las consultas filtran por él: nunca se toma del navegador. Cada barbero, servicio o producto que llega en una
+petición se valida dentro del negocio. La página de reservas usa `?b=<slug>` (sin él, ÁUREO); los enlaces de una cita
+llevan al negocio de esa cita. La copia completa y la hoja de Google (`GOOGLE_SCRIPT_URL`, `EXPORT_KEY`) son de ÁUREO.
+
+Al existir un segundo negocio, el sistema cambia una sola vez los únicos de `clients`, `services`, `products` y `payouts`
+para que sean por negocio; la versión anterior de cada tabla queda guardada como `_old_<tabla>`.
 
 ## Seguridad de las sesiones
 
