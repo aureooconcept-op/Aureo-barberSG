@@ -11,7 +11,8 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}[hidden]{display:none!important}
 body{margin:auto;max-width:820px;min-height:100vh;padding:0 14px calc(92px + env(safe-area-inset-bottom));background:radial-gradient(700px 360px at 90% -4%,rgba(31,163,122,.18),transparent 70%),var(--c);color:var(--i);font:400 15px/1.5 Poppins,system-ui,-apple-system,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased}
 header{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;padding:calc(12px + env(safe-area-inset-top)) 2px 12px;background:linear-gradient(var(--c) 70%,transparent)}
-.w{font-weight:700;letter-spacing:.28em;line-height:1;white-space:nowrap}header .w{font-size:19px}
+.w{font-weight:700;letter-spacing:.28em;line-height:1;white-space:nowrap}.w.wn{letter-spacing:.16em;white-space:normal;max-width:100%}.wel .w.wn{font-size:clamp(32px,9vw,64px);letter-spacing:.16em;padding-left:0}.ph .w.wn{font-size:15px}header .w.wn{font-size:13px;letter-spacing:.12em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:52vw}
+.sup{position:sticky;top:0;z-index:30;background:var(--m);color:#1d1f21;font-size:12px;font-weight:600;padding:8px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px}.sup button{width:auto;margin:0;padding:4px 12px;font-size:12px;border-radius:99px;background:#2b2e30;color:#f1eee4}header .w{font-size:19px}
 .a{font-style:normal;position:relative;display:inline-block}.a::after{content:"";position:absolute;left:.37em;top:-.06em;width:.3em;height:max(.07em,1.6px);border-radius:1px;background:var(--o);transform:rotate(-38deg);transform-origin:left}
 .pill{display:inline-block;background:rgba(241,238,228,.12);color:var(--m);font-size:12px;font-weight:600;padding:3px 10px;border-radius:99px}
 .splash{text-align:center;padding:12vh 0 28px}.splash .w{font-size:clamp(40px,12vw,72px)}.sub{color:var(--o);letter-spacing:.3em;font-size:12px;margin-top:18px}.tg{color:var(--g);letter-spacing:.26em;font-size:10px;margin-top:8px}
@@ -169,17 +170,21 @@ const $=s=>document.querySelector(s),$m=n=>'$'+Math.round(n).toLocaleString('es-
  today=()=>new Date(Date.now()-5*36e5).toISOString().slice(0,10),
  D=['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'],V=h=>$('#v').innerHTML=h,
  opts=(l,s)=>l.map(x=>`<option value="${x.id}" ${x.id==s?'selected':''}>${esc(x.name)}</option>`).join(''),
- ex=n=>C.services.find(s=>s.name==n&&s.kind=='extra')?.price||0,
- LOGO='<div class="w" role="img" aria-label="ÁUREO"><i class="a">A</i>UREO</div>';
+ ex=n=>C.services.find(s=>s.name==n&&s.kind=='extra')?.price||0;
+let LOGO='<div class="w" role="img" aria-label="ÁUREO"><i class="a">A</i>UREO</div>';
+// Negocio de la página: /b/<enlace> (sin él, ÁUREO). BN = nombre que se muestra al cliente y al equipo.
+let BN='ÁUREO',SLUG=(location.pathname.match(/^\/b\/([a-z0-9-]+)/)||[])[1]||'',BZ=null;
+const HOME=()=>location.origin+(SLUG?'/b/'+SLUG:'/');
+function brand(n,s){if(s!=null)SLUG=s=='aureo'?'':s;if(!SLUG||!n)return;BN=n;LOGO=`<div class="w wn" role="img" aria-label="${esc(n)}">${esc(n.toUpperCase())}</div>`;document.title=n+' · Reservas'}
 let U,C,AV,TABS,st={};
-async function api(p,m='GET',b){let r;try{r=await fetch('/api/'+p,{method:m,headers:{'Content-Type':'application/json'},body:b&&JSON.stringify(b),signal:AbortSignal.timeout?.(20e3)})}catch(e){throw Error(e.name=='TimeoutError'?'El servidor tardó demasiado. Intenta de nuevo.':'Sin conexión. Revisa tu internet e intenta de nuevo.')}const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.error||'Algo salió mal. Intenta de nuevo.');return j}
+async function api(p,m='GET',b){if(SLUG&&p.startsWith('public/')){if(m=='GET')p+=(p.includes('?')?'&':'?')+'b='+SLUG;else b={...b,b:SLUG}}let r;try{r=await fetch('/api/'+p,{method:m,headers:{'Content-Type':'application/json'},body:b&&JSON.stringify(b),signal:AbortSignal.timeout?.(20e3)})}catch(e){throw Error(e.name=='TimeoutError'?'El servidor tardó demasiado. Intenta de nuevo.':'Sin conexión. Revisa tu internet e intenta de nuevo.')}const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.error||'Algo salió mal. Intenta de nuevo.');if(p.startsWith('public/info'))brand(j.biz?.name,j.slug);else if(p.startsWith('public/appt'))brand(j.bizName,j.slug);return j}
 function toast(t,ms=2200){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(toast.k);toast.k=setTimeout(()=>e.style.display='none',ms)}
 const failBox=(m,fn)=>`<div class="empty"><b>No pudimos cargar las horas</b><small>${esc(m)}</small><button class="in" onclick="${fn}">Reintentar</button></div>`;
 async function T(f){try{await f()}catch(e){toast(e.message)}}
 
 
 const IC={home:'<path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-6h4v6"/>',reg:'<path d="M12 5v14M5 12h14"/>',res:'<path d="M5 20V10M12 20V4M19 20v-7"/>',ag:'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',cl:'<circle cx="9" cy="8" r="3"/><path d="M3 20c0-4 3-6 6-6s6 2 6 6M16 11a3 3 0 100-6M21 20c0-3-2-5-4-5.5"/>',aj:'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'};
-function login(){bk=null;hd();V(`<div class="splash">${LOGO}<div class="sub">EST. 2026</div><div class="tg">STYLE · CULTURE · IDENTITY</div></div><form class="card sign" onsubmit="T(async()=>{await api('login','POST',{username:$('#u').value,password:$('#p').value});PW0=$('#p').value;start(await api('boot'))});return false"><input id="u" placeholder="Usuario" aria-label="Usuario" autocapitalize="off" autocomplete="username" required><input id="p" type="password" placeholder="Clave" aria-label="Clave" autocomplete="current-password" required><button class="go">Entrar</button></form><p class="c"><a href="#" onclick="publicHome();return false">‹ Volver a reservas</a></p>`)}
+function login(){bk=null;hd();V(`<div class="splash">${LOGO}${SLUG?'':'<div class="sub">EST. 2026</div><div class="tg">STYLE · CULTURE · IDENTITY</div>'}</div><form class="card sign" onsubmit="T(async()=>{await api('login','POST',{username:$('#u').value,password:$('#p').value});PW0=$('#p').value;start(await api('boot'))});return false"><input id="u" placeholder="Usuario" aria-label="Usuario" autocapitalize="off" autocomplete="username" required><input id="p" type="password" placeholder="Clave" aria-label="Clave" autocomplete="current-password" required><button class="go">Entrar</button></form><p class="c"><a href="#" onclick="publicHome();return false">‹ Volver a reservas</a></p>`)}
 
 // ---------- Estructura del panel ----------
 let PW0='',DY=null,REF=null,TI=0;
@@ -192,7 +197,8 @@ const isA=()=>U.role=='admin',
  waLink=(p,t)=>`https://wa.me/${p}?text=${encodeURIComponent(t)}`,
  fmtP=p=>{p=String(p||'');return p.startsWith('57')&&p.length==12?p.slice(2,5)+' '+p.slice(5,8)+' '+p.slice(8):p},
  sum=(l,k)=>l.reduce((a,x)=>a+(+x[k]||0),0);
-function start(b){bk=null;document.body.classList.remove('pub');U=b.u;C=b;$('header').hidden=false;
+function start(b){bk=null;document.body.classList.remove('pub');U=b.u;C=b;$('header').hidden=false;BZ=b.biz||null;if(BZ){brand(BZ.name,BZ.slug);const w=$('header .w');if(w&&SLUG)w.outerHTML=LOGO}
+ if(U.ro&&!$('.sup'))document.body.insertAdjacentHTML('afterbegin',`<div class="sup"><span>Modo soporte · ${esc(BZ?.name||'')} · solo lectura</span><button onclick="fetch('/api/logout',{method:'POST'}).then(()=>location='/plataforma')">Salir</button></div>`);
  $('#who').innerHTML=`<span class="av xs">${ini(U.name)}</span>${esc(U.name.split(' ')[0])}`;
  if(U.must_change)return pwScreen(true);
  TABS=isA()?[['Inicio',inicio,'home'],['Registrar',reg,'reg'],['Agenda',agenda,'ag'],['Reportes',resumen,'res'],['Clientes',clientes,'cl'],['Ajustes',ajustes,'aj']]
@@ -217,7 +223,7 @@ async function savePw(){if($('#pw1').value!=$('#pw2').value)throw Error('Las cla
 // ---------- Citas (filas reutilizables) ----------
 function apRow(a,canAct){const t=a.starts_at.slice(11,16),p=a.status=='pendiente',ph=a.phone;
  const acts=p?(canAct?`<button class="sm go" onclick="atender(${a.id})">Atender</button><button class="sm" onclick="T(()=>apSt(${a.id},'no_vino'))">No vino</button>`:'')
-  +(ph?`<a class="sm" target="_blank" href="${waLink(ph,`Hola ${a.client||''}, te recordamos tu cita en ÁUREO el ${longD(a.starts_at.slice(0,10)).toLowerCase()} a las ${h12(t)}. Para cambiarla o cancelarla: ${location.origin}/#cita=${a.token}`)}">Recordar</a>`:'')
+  +(ph?`<a class="sm" target="_blank" href="${waLink(ph,`Hola ${a.client||''}, te recordamos tu cita en ${BN} el ${longD(a.starts_at.slice(0,10)).toLowerCase()} a las ${h12(t)}. Para cambiarla o cancelarla: ${bookUrl()}#cita=${a.token}`)}">Recordar</a>`:'')
   +`<button class="sm ghost" onclick="T(()=>apCancel(${a.id}))">Cancelar</button>`
   :a.status=='atendida'?'<span class="chip ok">✓ Atendida</span>':`<span class="chip">No vino</span><button class="sm ghost" onclick="T(()=>apSt(${a.id},'pendiente'))">Deshacer</button>`;
  return`<div class="ap${p?'':' off'}"><div class="ap-t"><b>${h12(t)}</b><small>${a.dur} min</small></div><div class="ap-b"><b>${esc(a.client||'Sin nombre')}</b>
@@ -334,7 +340,7 @@ const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform=='MacI
  ago=ms=>{if(!ms)return'aún no';const m=Math.round((Date.now()-ms)/6e4);return m<1?'hace un momento':m<60?`hace ${m} min`:m<1440?`hace ${Math.round(m/60)} h`:`hace ${Math.round(m/1440)} días`};
 async function pushSub(){if(!('serviceWorker' in navigator)||!('PushManager' in window))return null;const r=await navigator.serviceWorker.getRegistration('/');return r?r.pushManager.getSubscription():null}
 function pushState(sub){if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window))return IOS?'ios':'no';if(Notification.permission=='denied')return'denied';return sub&&SY.subs.includes(sub.endpoint)?'on':'off'}
-async function syncScreen(){closeSheet();const hd=pt('Calendario y avisos','Tu agenda de ÁUREO en tu celular.',`<button class="sm ghost" onclick="go(TI)">Listo</button>`);V(hd+skel);
+async function syncScreen(){closeSheet();const hd=pt('Calendario y avisos','Tu agenda de '+BN+' en tu celular.',`<button class="sm ghost" onclick="go(TI)">Listo</button>`);V(hd+skel);
  SY=await api('sync');const sub=await pushSub().catch(()=>null),ps=pushState(sub),bar=!isA(),wc=SY.cal.replace(/^https?:/,'webcal:'),gg='https://calendar.google.com/calendar/r?cid='+encodeURIComponent(wc);
  V(hd+`${bar?mailCard(SY.mail):''}<section class="card"><h3>${bar?'2':'1'} · Avisos de la página en este celular</h3><small class="hint">Te avisamos al instante cuando un cliente reserva, cambia o cancela${bar?' una cita contigo':' (todas las citas)'}.</small>
  ${ps=='on'?`<span class="chip ok">✓ Activados en este celular</span><div class="acts"><button onclick="T(pushTest)">Enviar aviso de prueba</button><button class="ghost" onclick="T(pushOff)">Desactivar</button></div>`
@@ -345,7 +351,7 @@ async function syncScreen(){closeSheet();const hd=pt('Calendario y avisos','Tu a
  <small>Se activan en cada celular por separado.</small></section>
  <section class="card"><h3>${bar?'3':'2'} · Ver toda la agenda en tu calendario</h3><small class="hint">${bar?'Tus citas aparecen':'Las citas de todo el equipo aparecen'} en un calendario aparte que se actualiza solo. Este calendario <b>no avisa</b> cuando llega una cita nueva${bar?'; si ya recibes las invitaciones por correo (punto 1), no lo necesitas y verías cada cita dos veces':''}.</small>
  <div class="acts"><a class="go" href="${wc}">Agregar al calendario del iPhone</a><a class="go alt" target="_blank" rel="noopener" href="${gg}">Agregar a Google Calendar</a><button class="ghost" onclick="T(()=>cp(SY.cal))">Copiar enlace</button></div>
- <details class="gd"><summary>Para que se actualice rápido y te avise</summary><p><b>iPhone:</b> Ajustes › Calendario › Cuentas › Calendarios suscritos › ÁUREO. Pon <b>Actualizar: cada 15 minutos</b> y apaga <b>Eliminar alertas</b>: así suena 15 min antes de cada cita.</p><p><b>Google:</b> si en el celular no abre, hazlo desde un computador. Google revisa estos calendarios cada pocas horas: te sirve para ver tu semana; para enterarte al instante usa los avisos.</p></details>
+ <details class="gd"><summary>Para que se actualice rápido y te avise</summary><p><b>iPhone:</b> Ajustes › Calendario › Cuentas › Calendarios suscritos › ${esc(BN)}. Pon <b>Actualizar: cada 15 minutos</b> y apaga <b>Eliminar alertas</b>: así suena 15 min antes de cada cita.</p><p><b>Google:</b> si en el celular no abre, hazlo desde un computador. Google revisa estos calendarios cada pocas horas: te sirve para ver tu semana; para enterarte al instante usa los avisos.</p></details>
  <small>El enlace es privado. Si lo compartiste por error, <button class="lnk" style="padding:0;font-size:inherit" onclick="T(calReset)">crea uno nuevo</button> y vuelve a agregarlo.</small></section>
  ${bar?extCard(SY.ext):''}`)}
 const mailCard=m=>`<section class="card"><h3>1 · Citas directo a tu calendario <span class="chip ok">Recomendado</span></h3><small class="hint">Cada cita nueva te llega como invitación a tu correo: entra sola a tu calendario (Google o iPhone), tu celular te avisa en el momento y te suenan tus recordatorios. Si el cliente la cambia o la cancela, se actualiza sola.</small>
@@ -356,7 +362,7 @@ const mailCard=m=>`<section class="card"><h3>1 · Citas directo a tu calendario 
  <details class="gd"><summary>¿No aparece en el calendario?</summary><p><b>Gmail:</b> en Google Calendar › ⚙ Configuración › <b>Configuración de eventos</b> › "Agregar invitaciones a mi calendario": elige <b>De todos</b>.</p><p><b>iPhone:</b> usa el correo de tu Apple ID (iCloud). Si llega a otro correo, ábrelo en la app Mail y toca <b>Agregar al calendario</b>.</p><p>Si llega a spam, márcalo como "No es spam".</p></details></section>`;
 async function mailSave(){await api('sync/email','PUT',{email:$('#ml').value});toast($('#ml').value?'Listo: las citas llegarán a tu correo':'Invitaciones desactivadas');syncScreen()}
 async function mailTest(){await api('sync/email-test','POST');toast('Correo enviado: revisa tu bandeja')}
-const extCard=x=>`<section class="card"><h3>4 · Tu calendario personal bloquea ÁUREO</h3><small class="hint">Si tienes algo personal (cita médica, viaje, un compromiso), esas horas no se ofrecen a los clientes. ÁUREO solo guarda "ocupado", nunca qué es.</small>
+const extCard=x=>`<section class="card"><h3>4 · Tu calendario personal bloquea ${esc(BN)}</h3><small class="hint">Si tienes algo personal (cita médica, viaje, un compromiso), esas horas no se ofrecen a los clientes. ÁUREO solo guarda "ocupado", nunca qué es.</small>
  ${x.on?`<div class="rowi"><div><b>${x.err?'⚠ '+esc(x.err):'✓ Conectado'}</b><small>${esc(x.host)} · revisado ${ago(x.at)} · ${x.n} bloqueo${x.n==1?'':'s'} próximo${x.n==1?'':'s'}</small></div></div><div class="acts"><button onclick="T(extNow)">Revisar ahora</button><button class="ghost" onclick="T(extOff)">Desconectar</button></div>`
  :`<label class="f">Enlace privado de tu calendario<input id="exu" placeholder="https://… o webcal://…" autocapitalize="off" autocomplete="off" inputmode="url"></label><div class="acts"><button class="go" onclick="T(extSave)">Conectar</button></div>
  <details class="gd"><summary>¿Dónde encuentro el enlace en Google Calendar?</summary><ol><li>En un computador abre <b>calendar.google.com</b>.</li><li>⚙ <b>Configuración</b> › a la izquierda, en <b>Configuración de mis calendarios</b>, elige tu calendario.</li><li>Baja a <b>Integrar el calendario</b> y copia la <b>Dirección secreta en formato iCal</b>.</li></ol></details>
@@ -427,7 +433,7 @@ function clList(){const q=($('#cq')?.value||'').toLowerCase().trim(),qd=q.replac
  ${c.d==999?'':`<span class="chip${c.d<0?'':c.d<=7?' ok':''}">${c.d<0?'Vencido '+-c.d+' d':'En '+c.d+' d'}</span>`}</button>`).join('')+(L.length>200?`<small>Mostrando 200 de ${L.length}. Usa el buscador.</small>`:'')||'<div class="empty"><b>Sin resultados</b></div>'}
 async function clDet(id){const c=await api('clients/'+id);
  sheet(`<div class="rowi"><span class="av">${ini(c.name||'?')}</span><div><b>${esc(c.name||'Sin nombre')}</b><small>${fmtP(c.phone)}${c.consent_at?' · autorizó datos '+esc(c.consent_at.slice(0,10)):''}</small></div>${(n=>n?`<span class="chip">Faltó ${n} ${n==1?'vez':'veces'}</span>`:'')(c.appts.filter(x=>x.status=='no_vino').length)}</div>
- <div class="acts"><a class="go" target="_blank" href="${waLink(c.phone,`Hola ${c.name||''}, ya va siendo hora de tu próximo corte en ÁUREO. ¿Te agendamos? ${location.origin}/`)}">Invitar a volver por WhatsApp</a></div>
+ <div class="acts"><a class="go" target="_blank" href="${waLink(c.phone,`Hola ${c.name||''}, ya va siendo hora de tu próximo corte en ${BN}. ¿Te agendamos? ${bookUrl()}`)}">Invitar a volver por WhatsApp</a></div>
  <h3>Historial</h3>${c.cuts.length?`<small class="hint">${c.cuts.length} visita${c.cuts.length==1?'':'s'} · ${$m(sum(c.cuts,'price'))} en total</small>`:''}${c.cuts.map(x=>`<div class="rowi"><span class="tm">${dm(x.created_at.slice(0,10))}</span><div><b>${esc(x.service)}${x.beard?' + barba':''}${x.mask?' + mascarilla':''}</b><small>${esc(x.barber)}</small></div><b class="v">${$m(x.price)}</b></div>`).join('')||'<small>Sin cortes registrados.</small>'}
  ${c.appts.length?`<h3>Citas</h3>${c.appts.map(x=>`<div class="rowi"><span class="tm">${dm(x.starts_at.slice(0,10))}</span><div><b>${h12(x.starts_at.slice(11,16))} · ${esc(x.barber)}</b></div><span class="chip">${esc(x.status.replace('_',' '))}</span></div>`).join('')}`:''}
  <div class="danger"><button class="ghost" onclick="T(()=>delC(${c.id}))">Eliminar datos del cliente</button><small>Borra nombre y celular (derecho de supresión). Sus cortes siguen en los reportes sin nombre.</small></div>`)}
@@ -475,7 +481,7 @@ const IC2={pin:'<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21
   for(const w of o){const h=H[w],k=h?h12(h[0])+' – '+h12(h[1]):'Cerrado',l=g[g.length-1];if(l&&l.k==k)l.w.push(w);else g.push({k,w:[w]})}
   return g.map(x=>`<div class="hl${x.w.includes(td)?' td':''}"><span>${D[x.w[0]]}${x.w.length>1?' – '+D[x.w[x.w.length-1]]:''}</span><span>${x.k}</span></div>`).join('')},
  hero=()=>{const st=shopSt(),w=waN(),ad=PI.biz?.addr;return`<section class="wel${bk.seen?'':' anim'}" id="hero"><div class="wel-top"><button class="in" onclick="login()">Ingresar</button></div>
- ${LOGO}<span class="ln"></span><p class="sl">Sin ruido. Con identidad.</p>${st?`<p class="st${st.on?' on':''}"><i></i>${st.t}</p>`:''}
+ ${LOGO}<span class="ln"></span>${SLUG?'':'<p class="sl">Sin ruido. Con identidad.</p>'}${st?`<p class="st${st.on?' on':''}"><i></i>${st.t}</p>`:''}
  <div class="wel-i">${ad?`<a class="pill2" target="_blank" rel="noopener" href="${mapU(ad)}">${ico('pin')}<span>${esc(ad)}</span></a>`:''}${w?`<a class="pill2" target="_blank" rel="noopener" href="https://wa.me/${w}">${ico('wa')}<span>WhatsApp</span></a>`:''}</div>
  <button class="cue" onclick="bkTop(1)" aria-label="Bajar para agendar">Desliza para agendar tu cita<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button></section>`},
  visit=()=>{const w=waN(),ad=PI.biz?.addr;return`<section class="visit"><h2>Visítanos</h2>
@@ -528,22 +534,23 @@ async function book(){if(!bk.d||!bk.t)throw Error('Elige el día y la hora');con
  const px=pp.length==10?'57'+pp:pp,b=$('#next');b.disabled=true;b.textContent='Reservando…';
  let r;try{r=await api('public/book','POST',{barber:bk.b,service_id:bk.s,beard:bk.bd,mask:bk.m,date:bk.d,time:bk.t,name,phone:pp,consent:1,hp:$('#hp').value})}
  catch(e){b.disabled=false;b.textContent='Confirmar cita';if(/tomada/.test(e.message)){bk.t=null;toast(e.message,4000);return bkGo(2)}throw e}
- const url=location.origin+'/#cita='+r.token;LB={...bkT(),bar:r.barber||bkBar(),dur:r.dur||bkDur(),url,k:r.token};bk=null;
+ const url=HOME()+'#cita='+r.token;LB={...bkT(),bar:r.barber||bkBar(),dur:r.dur||bkDur(),url,k:r.token};bk=null;
  scrollTo(0,0);document.body.classList.remove('top');V(pubTop()+`<div class="done"><h1>¡Listo, ${esc(name.split(' ')[0])}!</h1><p>Tu cita quedó reservada. Te esperamos.</p>${ticket({...LB,ok:1})}
  <div class="acts"><button class="go" onclick="ics()">Agregar a mi calendario</button>
- <a class="go alt" target="_blank" href="https://wa.me/${px}?text=${encodeURIComponent('Mi cita en ÁUREO, '+longD(LB.d)+' a las '+h12(LB.t)+'. Para cambiarla o cancelarla: '+url)}">Guardar el enlace en mi WhatsApp</a>
+ <a class="go alt" target="_blank" href="https://wa.me/${px}?text=${encodeURIComponent('Mi cita en '+BN+', '+longD(LB.d)+' a las '+h12(LB.t)+'. Para cambiarla o cancelarla: '+url)}">Guardar el enlace en mi WhatsApp</a>
  ${PI.wa?`<a class="go alt" target="_blank" href="https://wa.me/${PI.wa}?text=${encodeURIComponent('Hola, tengo una cita el '+longD(LB.d)+' a las '+h12(LB.t))}">Escribir a la barbería</a>`:''}</div>
  <p class="note">Puedes cambiarla o cancelarla desde ese enlace hasta ${Math.round((PI.cancel||120)/6)/10} h antes.</p><p class="c"><button class="lnk" onclick="publicHome()">Hacer otra reserva</button></p></div>`);scrollTo(0,0)}
 function ics(){const o=LB,z=(d,t,m=0)=>new Date(Date.parse(d+'T'+t+':00Z')+(300+m)*6e4).toISOString().replace(/[-:]|\.\d+/g,''),e=s=>String(s).replace(/[\\,;]/g,'\\$&');
  const s=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//AUREO//Reservas//ES','BEGIN:VEVENT','UID:'+o.k+'@aureo','DTSTAMP:'+new Date().toISOString().replace(/[-:]|\.\d+/g,''),'DTSTART:'+z(o.d,o.t),'DTEND:'+z(o.d,o.t,o.dur),
-  'SUMMARY:'+e('Cita en ÁUREO · '+o.what),'LOCATION:'+e(PI.biz.addr||'ÁUREO'),'DESCRIPTION:'+e('Con '+o.bar+'. Cambiar o cancelar: '+o.url),'BEGIN:VALARM','TRIGGER:-PT1H','ACTION:DISPLAY','DESCRIPTION:Cita en ÁUREO','END:VALARM','END:VEVENT','END:VCALENDAR'].join('\r\n');
+  'SUMMARY:'+e('Cita en '+BN+' · '+o.what),'LOCATION:'+e(PI.biz.addr||BN),'DESCRIPTION:'+e('Con '+o.bar+'. Cambiar o cancelar: '+o.url),'BEGIN:VALARM','TRIGGER:-PT1H','ACTION:DISPLAY','DESCRIPTION:Cita en ÁUREO','END:VALARM','END:VEVENT','END:VCALENDAR'].join('\r\n');
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s],{type:'text/calendar'}));a.download='cita-aureo.ics';a.click()}
-const qrCard=()=>`<div class="card"><h3>Código QR para clientes</h3><canvas id="qr" style="max-width:100%"></canvas><a id="qrd" class="go" download="aureo-qr.png" style="margin-top:8px">Descargar QR</a><small>Abre la página de reservas: ${location.origin}/</small></div>`;
+const bookUrl=()=>location.origin+(BZ&&BZ.slug!='aureo'?'/b/'+BZ.slug:'/');
+const qrCard=()=>`<div class="card"><h3>Código QR para clientes</h3><canvas id="qr" style="max-width:100%"></canvas><a id="qrd" class="go" download="${esc(BZ?.slug||'aureo')}-qr.png" style="margin-top:8px">Descargar QR</a><small>Abre la página de reservas: ${esc(bookUrl())}</small></div>`;
 async function drawQR(){if(!window.QRCode)await new Promise((ok,no)=>{const e=document.createElement('script');e.src='https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js';e.onload=ok;e.onerror=no;document.head.append(e)}).catch(()=>{});
- if(window.QRCode&&$('#qr'))QRCode.toCanvas($('#qr'),location.origin+'/',{width:260,margin:2,color:{dark:'#1d1f21',light:'#f1eee4'}},()=>{$('#qrd').href=$('#qr').toDataURL()})}
+ if(window.QRCode&&$('#qr'))QRCode.toCanvas($('#qr'),bookUrl(),{width:260,margin:2,color:{dark:'#1d1f21',light:'#f1eee4'}},()=>{$('#qrd').href=$('#qr').toDataURL()})}
 
 const wd=d=>new Date(d+'T00:00:00Z').toLocaleDateString('es-CO',{weekday:'short',timeZone:'UTC'}),hd=()=>{$('#nav').innerHTML='';$('header').hidden=true;document.body.classList.add('pub')};
-async function policy(){hd();PI=PI||await api('public/info');const b=PI.biz,n=esc(b.name||'ÁUREO');
+async function policy(){hd();PI=PI||await api('public/info');const b=PI.biz,n=esc(b.name||BN);
  V(`<div class="ph">${LOGO}<button class="in" onclick="location.hash='';publicHome()">Volver</button></div><div class="card" style="line-height:1.6;font-size:14px"><h3>Política de tratamiento de datos personales</h3>
  <p><b>Responsable:</b> ${n}${b.nit?' · NIT '+esc(b.nit):''}${b.addr?' · '+esc(b.addr):''}${b.email?' · '+esc(b.email):''}${b.phone?' · '+esc(b.phone):''}.</p>
  <p><b>Datos que recolectamos:</b> tu nombre, número de celular y el historial de tus servicios y citas. No pedimos datos sensibles. Si eres menor de edad, la cita debe agendarla un adulto responsable.</p>
@@ -554,9 +561,9 @@ async function policy(){hd();PI=PI||await api('public/info');const b=PI.biz,n=es
  <p><b>Conservación:</b> mientras seas cliente o hasta que pidas eliminarlos.</p><small>Versión 1</small></div>`)}
 let RS;
 async function manage(t){hd();V('<div class="sk"></div><div class="sk"></div>');let a;
- try{[a]=await Promise.all([api('public/appt?t='+encodeURIComponent(t)),PI?0:api('public/info').then(x=>PI=x)])}catch(e){return V(pubTop()+`<div class="empty"><b>${esc(e.message)}</b><a class="in" href="/">Reservar una cita</a></div>`)}
+ try{[a]=await Promise.all([api('public/appt?t='+encodeURIComponent(t)),PI?0:api('public/info').then(x=>PI=x)])}catch(e){return V(pubTop()+`<div class="empty"><b>${esc(e.message)}</b><a class="in" href="${HOME()}">Reservar una cita</a></div>`)}
  RS={t,a,d:null,h:null};const p=a.status=='pendiente';
- V(pubTop(`<a class="in" href="/" onclick="location.hash='';">Nueva reserva</a>`)+`<div class="done"><h1>${p?'Tu cita':'Cita '+esc(a.status)}</h1>
+ V(pubTop(`<a class="in" href="${HOME()}" onclick="location.hash='';">Nueva reserva</a>`)+`<div class="done"><h1>${p?'Tu cita':'Cita '+esc(a.status)}</h1>
  ${ticket({d:a.date,t:a.time,what:a.what,bar:a.barber,dur:a.dur,lbl:p?'Reservada':esc(a.status[0].toUpperCase()+a.status.slice(1))})}
  ${!p?'':a.canChange?`<div class="acts"><button class="go" onclick="rsOpen()">Cambiar día u hora</button><button class="ghost" onclick="T(rsCancel)">Cancelar mi cita</button></div><div id="rs"></div>`
  :`<p class="note">Faltan menos de ${Math.round(a.cancel_min/6)/10} h: para cambiarla escríbenos.</p>${PI.wa?`<div class="acts"><a class="go" target="_blank" href="https://wa.me/${PI.wa}">Escribir por WhatsApp</a></div>`:''}`}</div>`)}
@@ -571,10 +578,10 @@ async function rsGo(){if(!RS.d||!RS.h)throw Error('Elige el día y la hora');awa
 async function rsCancel(){if(!confirm('¿Seguro que quieres cancelar tu cita?'))return;await api('public/cancel','POST',{t:RS.t});toast('Cita cancelada');manage(RS.t)}
 // ---------- Ajustes (por secciones) ----------
 let S=null,AJ='svc',US=[],EDU=null;
-const AJS=[['svc','Servicios'],['prod','Productos'],['pay','Pagos'],['book','Reservas'],['hrs','Horarios y festivos'],['team','Equipo'],['biz','Negocio'],['exp','Exportar y QR']];
+const AJS=[['svc','Servicios'],['prod','Productos'],['pay','Pagos'],['book','Reservas'],['hrs','Horarios y festivos'],['team','Equipo'],['biz','Negocio'],['exp','Exportar y QR'],['guia','Guía']];
 async function ajustes(sec){if(sec)AJ=sec;V(pt('Ajustes')+skel);S=await api('settings');PCT=S.commission_pct;
  V(pt('Ajustes')+`<div class="seg scroll">${AJS.map(([k,n])=>`<button data-aj="${k}" aria-pressed="${AJ==k}" onclick="AJ='${k}';pressed('data-aj','${k}');T(ajSec)">${n}</button>`).join('')}</div><div id="ajs"></div>`);await ajSec()}
-async function ajSec(){const e=$('#ajs');e.innerHTML=skel;const f={svc:svcCard,prod:pcard,pay:cfgCard,book:rulesCard,hrs:hrsCard,team:teamCard,biz:bizCard,exp:expCard}[AJ];e.innerHTML=await f();
+async function ajSec(){const e=$('#ajs');e.innerHTML=skel;const f={svc:svcCard,prod:pcard,pay:cfgCard,book:rulesCard,hrs:hrsCard,team:teamCard,biz:bizCard,exp:expCard,guia:guiaCard}[AJ];e.innerHTML=await f();
  if(AJ=='prod')document.querySelectorAll('#products .r input.p').forEach(pf);if(AJ=='exp'){drawQR();tnc()}if(AJ=='hrs')edAv()}
 const num=(id,l,v,x='')=>`<label class="f">${l}<input id="${id}" type="number" inputmode="numeric" value="${v}" ${x}></label>`;
 const rw=x=>`<div class="r" data-id="${x.id||''}"><div class="row"><input class="n" value="${esc(x.name)}" ${x.kind=='extra'?'readonly':''} placeholder="Nombre del servicio" aria-label="Nombre"></div><div class="row"><label class="f">Precio<input class="p" type="number" value="${x.price??''}"></label><label class="f">Minutos<input class="d" type="number" value="${x.duration??30}"></label><label class="ck"><input class="a" type="checkbox" ${x.active==0?'':'checked'}><span>Activo</span></label></div></div>`;
@@ -603,10 +610,22 @@ function edUser(id){const u=US.find(x=>x.id==id);EDU=id;$('#ufn').hidden=false;$
 async function saveUser(){const un=$('#uu').value.trim().toLowerCase(),nm=$('#un').value,x=await api('users','POST',{id:EDU,name:nm,username:un,password:$('#up').value,role:$('#ur').value,email:$('#ue').value,active:$('#ua').checked});toast('Usuario guardado');C=await api('catalog');await ajSec();
  if(x.temp)sheet(`<h3>Clave temporal de ${esc(nm)}</h3><p>Compártela con la persona. No se volverá a mostrar; al entrar, el sistema le pedirá crear su propia clave.</p><div class="card" style="text-align:center;display:grid;gap:4px"><small>Usuario</small><b style="font-size:18px">${esc(un)}</b><small style="margin-top:10px">Clave temporal</small><b style="font-size:24px;letter-spacing:2px;color:var(--m)">${esc(x.temp)}</b></div><div class="acts"><button class="go" onclick="navigator.clipboard?.writeText('Usuario: ${esc(un)} · Clave temporal: ${esc(x.temp)}').then(()=>toast('Copiado'),()=>{})">Copiar</button><button class="ghost" onclick="closeSheet()">Listo</button></div>`)}
 const TN={clients:'Clientes',services:'Servicios',products:'Productos',cuts:'Cortes',sales:'Ventas',appointments:'Citas',availability:'Horarios',timeoff:'Ausencias y festivos',payouts:'Pagos semanales',push_subs:'Avisos activados',ext_busy:'Bloqueos de calendario personal'};
-async function tnc(){const e=$('#tnc');if(!e)return;try{const x=await api('tenancy');e.innerHTML=`<h3>Preparación para varios negocios</h3><p>${x.ok?'✓ Todo listo. ':'Revisión pendiente. '}Toda la información pertenece al negocio <b>${esc(x.business?.name||'—')}</b>${x.owner?' (dueño: '+esc(x.owner)+')':''}. Puedes comparar estas cantidades con la última línea de tu copia de seguridad.</p>
- ${x.tables.map(t=>`<div class="rowi"><div><b>${TN[t.t]||t.t}</b><small>${t.other?t.other+' sin asignar':'asignadas a '+esc(x.business?.name||'')}</small></div><b>${t.rows}</b></div>`).join('')}
- <div class="rowi"><div><b>Usuarios con acceso al negocio</b><small>${x.members.members} de ${x.members.users} usuarios</small></div><b>${x.members.members==x.members.users?'✓':'!'}</b></div><div class="rowi"><div><b>Ajustes del negocio</b><small>${x.settings.copied} de ${x.settings.settings} copiados</small></div><b>${x.settings.copied==x.settings.settings?'✓':'!'}</b></div>`}catch(err){e.innerHTML='<h3>Preparación para varios negocios</h3><p>'+esc(err.message)+'</p>'}}
-const expCard=()=>`<div class="card" id="tnc"><h3>Preparación para varios negocios</h3><p>Revisando…</p></div><div class="card"><h3>Copia de seguridad</h3><p>Descarga un archivo con toda la información del sistema: citas, clientes, cortes, ventas, pagos, usuarios y ajustes. Sirve para recuperar todo si algo sale mal. Guárdalo en un lugar privado (por ejemplo tu Drive): contiene datos de clientes.</p><a class="go" href="/api/backup" download onclick="toast('Preparando la copia…',3e3)">Descargar copia de seguridad</a></div><div class="card"><h3>Exportar a Excel o Google Sheets</h3><div class="acts">${[['cuts','Cortes'],['sales','Ventas'],['clients','Clientes'],['resumen','Resumen mensual']].map(([n,l])=>`<a class="go alt" href="/api/export/${n}.csv">${l} (.csv)</a>`).join('')}</div></div>`+qrCard();
+async function tnc(){const e=$('#tnc');if(!e)return;try{const x=await api('tenancy'),n=esc(x.business?.name||'—');e.innerHTML=`<h3>Separación por negocio</h3><p>${x.ok?'✓ Todo en orden. ':'Revisión pendiente. '}Cada consulta del sistema solo ve la información de <b>${n}</b>${x.owner?' (dueño: '+esc(x.owner)+')':''}. Ningún registro está sin negocio asignado.</p>
+ ${x.tables.map(t=>`<div class="rowi"><div><b>${TN[t.t]||t.t}</b><small>${t.other?t.other+' sin negocio asignado':'de '+n}</small></div><b>${t.rows}</b></div>`).join('')}
+ <div class="rowi"><div><b>Personas con acceso</b><small>${x.members.active} activas de ${x.members.members}</small></div><b>${x.owner?'✓':'!'}</b></div><div class="rowi"><div><b>Ajustes del negocio</b><small>${x.settings.copied} guardados</small></div><b>✓</b></div>`}catch(err){e.innerHTML='<h3>Separación por negocio</h3><p>'+esc(err.message)+'</p>'}}
+// Guía para el dueño o administrador: cómo dejar el negocio a su medida. Cada paso abre la sección correspondiente.
+const GUIA=[['svc','Servicios y precios','Ajustes › Servicios. Cambia nombre, precio y duración de cada corte; agrega uno nuevo al final de la lista o desactívalo para que no salga en las reservas. La duración define cuánto tiempo bloquea la agenda. Barba y Mascarilla son los adicionales que el cliente puede sumar.'],
+ ['prod','Productos','Ajustes › Productos. Precio de venta y costo: con el costo el sistema calcula la ganancia y la comisión del barbero.'],
+ ['team','Equipo','Ajustes › Equipo. Crea un usuario por persona. Si dejas la clave vacía, el sistema crea una temporal y te la muestra una vez: compártela y, al entrar, la persona crea la suya. Rol Barbero: atiende y ve solo lo suyo. Rol Administrador: ve y ajusta todo. Desactivar a alguien cierra sus sesiones.'],
+ ['hrs','Horarios, almuerzo y festivos','Ajustes › Horarios y festivos. Define qué días y horas trabaja cada barbero; fuera de ese horario no se ofrecen citas. Bloquea un día completo o unas horas (festivo, vacaciones, una diligencia): el sistema te avisa si ya había citas en ese tiempo.'],
+ ['book','Reglas de reserva','Ajustes › Reservas. Cada cuánto se ofrecen horas, con cuánta anticipación se puede reservar, hasta cuántos días adelante, cuántas citas pendientes puede tener un cliente y hasta cuándo puede cancelar o cambiar en línea.'],
+ ['pay','Pagos al equipo','Ajustes › Pagos. Renta semanal de silla o porcentaje del corte, y la comisión por productos. En Reportes › Semana ves cuánto le corresponde a cada barbero y marcas la semana como pagada.'],
+ ['biz','Datos del negocio','Ajustes › Negocio. Nombre, NIT, dirección, teléfono y correo: aparecen en la página de reservas y en la política de datos.'],
+ ['exp','Enlace y código QR','Ajustes › Exportar y QR. Descarga el QR para imprimirlo o compártelo por WhatsApp: abre tu página de reservas. Desde ahí también descargas cortes, ventas y clientes para Excel.']];
+const guiaCard=()=>`<div class="card"><h3>Guía de tu sistema</h3><p>Todo lo de tu negocio se ajusta desde aquí, sin pedirle a nadie. Toca un tema para ir directo a esa sección.</p><small>Tu página de reservas: <b>${esc(bookUrl())}</b></small></div>
+ ${GUIA.map(([k,t,d],i)=>`<div class="card"><h3>${i+1} · ${t}</h3><p style="line-height:1.55">${d}</p><button class="in" onclick="AJ='${k}';pressed('data-aj','${k}');T(ajSec);scrollTo(0,0)">Ir a ${t.split(' ')[0].toLowerCase()}</button></div>`).join('')}
+ <div class="card"><h3>En el día a día</h3><p style="line-height:1.55"><b>Inicio</b>: lo del día y las citas. <b>Registrar</b>: cada corte o venta al terminar (si venía de cita, usa <i>Atender</i> en la cita). <b>Agenda</b>: citas de los próximos días; puedes agendar tú. <b>Reportes</b>: ingresos, servicios, formas de pago y la liquidación semanal. <b>Clientes</b>: historial y recordatorio por WhatsApp cuando les toca volver.</p></div>`;
+const expCard=()=>`<div class="card" id="tnc"><h3>Separación por negocio</h3><p>Revisando…</p></div><div class="card"><h3>Exportar a Excel o Google Sheets</h3><div class="acts">${[['cuts','Cortes'],['sales','Ventas'],['clients','Clientes'],['resumen','Resumen mensual']].map(([n,l])=>`<a class="go alt" href="/api/export/${n}.csv">${l} (.csv)</a>`).join('')}</div></div>`+qrCard();
 // Arranque: la cookie "s" indica sesión abierta. Sin ella, la reserva se muestra de inmediato (una consulta menos).
 const HS=location.hash,SS=/(^|; )s=1/.test(document.cookie);
 if(HS=='#privacidad')policy();else if(HS.startsWith('#cita='))manage(HS.slice(6));else if(HS=='#agendar')publicHome();

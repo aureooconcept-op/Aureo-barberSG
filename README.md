@@ -17,6 +17,7 @@ Sistema de gestión de la barbería: reservas públicas (QR), registro de cortes
 | `GMAIL_USER`, `GMAIL_APP_PASSWORD` | Opcional: cuenta de Gmail que envía a cada barbero sus citas como invitación de calendario (gratis). La contraseña es una "contraseña de aplicación" de Google, no la clave normal. También sirve `SMTP_URL` + `MAIL_FROM` con otro proveedor. |
 | `EXPORT_KEY` | Opcional: exportar CSV con `?key=`. |
 | `INIT_PASS` | Solo para una base nueva: clave inicial de los usuarios de ejemplo. Sin ella se generan claves aleatorias y se muestran una vez en el registro del servidor. |
+| `SUPERADMIN_USER` / `SUPERADMIN_PASS` | Crean **una sola vez** la cuenta de la página central (`/plataforma`). Usuario de 3 a 30 letras o números que no use ningún negocio; clave de al menos 8 caracteres (al entrar pide cambiarla por una de 10 o más). Cuando ya existe la cuenta, estas variables no hacen nada: se pueden borrar. |
 | `ALLOW_LOCAL_ICS` | Solo pruebas locales (`1`): permite calendarios personales en direcciones locales. En Vercel no tiene efecto. |
 
 La función corre en `gru1` (São Paulo): crea la base de Turso en la región más cercana para que cada consulta sea rápida.
@@ -30,8 +31,33 @@ Colores definidos como variables CSS en `public/index.html` (`:root`): carbón `
 ```bash
 npm install
 INIT_PASS=prueba123 npm start   # http://localhost:3000 · usuario admin1 / prueba123 (pide cambiarla)
-npm test                        # pruebas de seguridad sobre una base temporal
+npm test                        # pruebas de seguridad y de separación entre negocios (base temporal)
 ```
+
+## Página central de la plataforma (`/plataforma`)
+
+Cuenta propia de superadmin (no es miembro de ningún negocio; con ella no se entra al panel de una barbería y con una cuenta
+de barbería no se entra aquí). Sesión aparte (cookie `pt`, solo para `/api/platform`, 12 horas). Permite:
+
+- **Crear un negocio a la medida**: nombre, enlace (`/b/<enlace>`), dueño, servicios, adicionales, productos, barberos con su
+  horario, reglas y pagos; todo en una sola transacción. Devuelve las claves temporales y un mensaje de bienvenida.
+- **Estados**: *en prueba* (funciona por su enlace, para ensayar), *activo* y *suspendido* (su equipo no entra y su página de
+  reservas no abre; no se borra nada).
+- **Soporte solo lectura**: abre el panel del negocio como lo ve su dueño, por 2 horas, sin poder cambiar nada.
+- **Nueva clave temporal para el dueño**, **copia de seguridad completa** y **registro** de todo lo que se hace aquí.
+
+El código está en `lib/platform.js` (fuera de `api/` para que Vercel no lo convierta en otra función) y `public/plataforma.html`.
+
+## Varios negocios en el mismo sistema
+
+Cada dato (clientes, servicios, productos, cortes, ventas, citas, horarios, ausencias, pagos) pertenece a un negocio
+(`business_id`). ÁUREO es el negocio 1. El servidor toma el negocio de la sesión de la persona (su acceso en `memberships`)
+y **todas** las consultas filtran por él: nunca se toma del navegador. Cada barbero, servicio o producto que llega en una
+petición se valida dentro del negocio. La página de reservas usa `?b=<slug>` (sin él, ÁUREO); los enlaces de una cita
+llevan al negocio de esa cita. La copia completa y la hoja de Google (`GOOGLE_SCRIPT_URL`, `EXPORT_KEY`) son de ÁUREO.
+
+Al existir un segundo negocio, el sistema cambia una sola vez los únicos de `clients`, `services`, `products` y `payouts`
+para que sean por negocio; la versión anterior de cada tabla queda guardada como `_old_<tabla>`.
 
 ## Seguridad de las sesiones
 
@@ -41,7 +67,7 @@ npm test                        # pruebas de seguridad sobre una base temporal
 
 ## Copia de respaldo de la base (antes de cualquier migración)
 
-Lo más sencillo: **Ajustes › Exportar y QR › Descargar copia de seguridad** (solo administradores). Baja un archivo `.sql` con la estructura y todos los datos; se restaura en una base nueva con `turso db shell <base-nueva> < archivo.sql`.
+Lo más sencillo: **página central (`/plataforma`) › Copia de seguridad** (solo la cuenta de superadmin: la copia trae todos los negocios). Cada negocio descarga sus propios cortes, ventas y clientes desde Ajustes › Exportar y QR. Baja un archivo `.sql` con la estructura y todos los datos; se restaura en una base nueva con `turso db shell <base-nueva> < archivo.sql`.
 
 También con la [CLI de Turso](https://docs.turso.tech/cli/introduction) y la sesión iniciada (`turso auth login`):
 

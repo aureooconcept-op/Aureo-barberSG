@@ -115,22 +115,12 @@ test('el calendario personal no puede apuntar a direcciones internas', async () 
 
 test('los errores internos no muestran detalles técnicos', async () => {
   const adm = client(); await adm.login('admin1', 'clave-admin1');
-  const r = await adm.call('catalog/services', 'PUT', { items: 'no-es-lista' }); // provoca una excepción en el servidor
+  assert.equal((await adm.call('catalog/services', 'PUT', { items: 'no-es-lista' })).status, 400); // entrada inválida: se rechaza con un mensaje claro
+  const r = await adm.call('stats?from=no-es-fecha&to=tampoco'); // provoca una excepción en el servidor
   assert.equal(r.status, 500); assert.equal(r.body.error, 'Algo salió mal en el servidor. Intenta de nuevo.');
 });
 
-test('la copia de seguridad es solo para administradores y se puede restaurar completa', async () => {
+test('la copia completa ya no se descarga desde el panel de un negocio (está en la página central)', async () => {
   const adm = client(); await adm.login('admin1', 'clave-admin1');
-  assert.equal((await fetch(base + '/api/backup')).status, 401);
-  const nb = client(); await nb.login('barbero1', 'clave-b1-2');
-  assert.equal((await fetch(base + '/api/backup', { headers: { Cookie: nb.jar } })).status, 403);
-  const r = await fetch(base + '/api/backup', { headers: { Cookie: adm.jar } });
-  assert.equal(r.status, 200); assert.match(r.headers.get('content-disposition'), /aureo-respaldo-\d{4}-\d\d-\d\d\.sql/);
-  const sql = await r.text(), counts = JSON.parse(r.headers.get('x-backup-rows'));
-  assert.match(sql, /^-- Copia de seguridad/); assert.ok(counts.users >= 8);
-  // Restaurar en una base nueva y comparar filas por tabla
-  const { createClient } = require('@libsql/client'), db2 = createClient({ url: 'file:' + path.join(dir, 'restaurada.db') });
-  await db2.executeMultiple(sql);
-  for (const [t, n] of Object.entries(counts)) assert.equal(Number((await db2.execute(`SELECT COUNT(*) n FROM "${t}"`)).rows[0].n), n, t);
-  db2.close();
+  assert.equal((await fetch(base + '/api/backup', { headers: { Cookie: adm.jar } })).status, 404);
 });

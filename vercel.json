@@ -6,6 +6,18 @@
   ],
   "rewrites": [
     {
+      "source": "/plataforma",
+      "destination": "/plataforma.html"
+    },
+    {
+      "source": "/b/:slug",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/b/:slug/",
+      "destination": "/index.html"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api"
     }
