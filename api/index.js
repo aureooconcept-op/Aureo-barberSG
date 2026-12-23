@@ -516,6 +516,25 @@ app.get('/api/export/:n', A(async (q, r) => {
   r.type('text/csv; charset=utf-8').send('\ufeff' + csv(await Q(sql)));
 }));
 
+// ---- Copia de seguridad completa (solo administradores): archivo .sql con la estructura y todos los datos ----
+// Se restaura en una base nueva con: turso db shell <base-nueva> < archivo.sql  (o sqlite3 nueva.db < archivo.sql)
+const sqlVal = v => v == null ? 'NULL' : typeof v == 'number' || typeof v == 'bigint' ? String(v) : v instanceof ArrayBuffer ? "X'" + Buffer.from(v).toString('hex') + "'" : "'" + String(v).replace(/'/g, "''") + "'";
+app.get('/api/backup', auth, adm, A(async (q, r) => {
+  const objs = await Q("SELECT type,name,sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_litestream%' AND name NOT LIKE 'libsql_%' ORDER BY type='index',name");
+  const day = today(), out = [`-- Copia de seguridad de ÁUREO · ${day} ${ts().slice(11)} (hora Colombia)`, '-- Contiene datos personales y claves cifradas: guárdala en un lugar privado.', 'PRAGMA foreign_keys=OFF;', 'BEGIN TRANSACTION;'];
+  const counts = {};
+  for (const o of objs) {
+    out.push(o.sql + ';');
+    if (o.type != 'table' || o.name == 'login_attempts') continue;
+    const rows = (await db.execute(`SELECT * FROM "${o.name.replace(/"/g, '""')}"`)), cols = rows.columns.map(c => '"' + c.replace(/"/g, '""') + '"').join(',');
+    counts[o.name] = rows.rows.length;
+    for (const x of rows.rows) out.push(`INSERT INTO "${o.name}"(${cols}) VALUES(${rows.columns.map((c, i) => sqlVal(x[i])).join(',')});`);
+  }
+  out.push('COMMIT;', '-- Filas por tabla: ' + JSON.stringify(counts));
+  const body = require('zlib').gzipSync(out.join('\n') + '\n'); // comprimido para el envío; el navegador guarda el .sql normal
+  r.set({ 'Content-Type': 'application/sql; charset=utf-8', 'Content-Encoding': 'gzip', 'Content-Disposition': `attachment; filename="aureo-respaldo-${day}.sql"`, 'X-Backup-Rows': JSON.stringify(counts) }).send(body);
+}));
+
 // ---- Calendario y avisos ----------------------------------------------------------------------
 // 1) ÁUREO → calendario del barbero: enlace .ics privado (iPhone y Google se suscriben con un toque).
 // 2) Calendario personal → ÁUREO: el barbero pega el enlace iCal privado de su calendario; sus eventos con hora

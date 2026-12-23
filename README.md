@@ -41,7 +41,9 @@ npm test                        # pruebas de seguridad sobre una base temporal
 
 ## Copia de respaldo de la base (antes de cualquier migración)
 
-Con la [CLI de Turso](https://docs.turso.tech/cli/introduction) y la sesión iniciada (`turso auth login`):
+Lo más sencillo: **Ajustes › Exportar y QR › Descargar copia de seguridad** (solo administradores). Baja un archivo `.sql` con la estructura y todos los datos; se restaura en una base nueva con `turso db shell <base-nueva> < archivo.sql`.
+
+También con la [CLI de Turso](https://docs.turso.tech/cli/introduction) y la sesión iniciada (`turso auth login`):
 
 ```bash
 turso db list                                            # nombre de la base de producción
