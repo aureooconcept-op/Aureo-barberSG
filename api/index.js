@@ -6,7 +6,10 @@ const Q = async (sql, args = []) => (await db.execute({ sql, args })).rows.map(r
 const one = async (...a) => (await Q(...a))[0];
 const NOW = "(datetime('now','-5 hours'))"; // hora Colombia (UTC-5)
 
-const hash = (p, s = cr.randomBytes(8).toString('hex')) => s + ':' + cr.scryptSync(p, s, 32).toString('hex');
+const hash = (p, s = cr.randomBytes(16).toString('hex')) => s + ':' + cr.scryptSync(p, s, 32).toString('hex'); // las claves viejas (sal de 8 bytes) siguen sirviendo
+const passOk = (p, stored) => { const h = Buffer.from(hash(String(p || ''), String(stored).split(':')[0])), s = Buffer.from(String(stored)); return h.length == s.length && cr.timingSafeEqual(h, s); };
+// Clave temporal legible (sin 0/O, 1/l/I) para usuarios nuevos: reemplaza la clave inicial fija
+const tempPass = () => Array.from(cr.randomBytes(10), b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
 const sig = b => cr.createHmac('sha256', SECRET).update(b).digest('hex');
 
 const SCHEMA = [
@@ -31,8 +34,10 @@ const schema = async () => {
 // Crea tablas y datos iniciales solo la primera vez (TODO editable desde la app)
 const init = async () => {
   await db.batch(SCHEMA, 'write');
-  const u = (n, un, role) => ({ sql: 'INSERT INTO users(name,username,pass,role) VALUES(?,?,?,?)', args: [n, un, hash('cambiar123'), role] });
-  await db.batch([u('Admin 1', 'admin1', 'admin'), u('Admin 2', 'admin2', 'admin'), ...[1, 2, 3, 4, 5].map(i => u('Barbero ' + i, 'barbero' + i, 'barbero'))], 'write');
+  // Base nueva: claves iniciales de INIT_PASS o aleatorias (se muestran una sola vez en el registro del servidor)
+  const P = {}, u = (n, un, role) => ({ sql: 'INSERT INTO users(name,username,pass,role,must_change) VALUES(?,?,?,?,1)', args: [n, un, hash(P[un] = process.env.INIT_PASS || tempPass()), role] });
+  await db.batch(['ALTER TABLE users ADD COLUMN must_change INT DEFAULT 0', u('Admin 1', 'admin1', 'admin'), u('Admin 2', 'admin2', 'admin'), ...[1, 2, 3, 4, 5].map(i => u('Barbero ' + i, 'barbero' + i, 'barbero'))], 'write');
+  if (!process.env.INIT_PASS) console.log('Claves iniciales:', P);
   const bs = await Q("SELECT id FROM users WHERE role='barbero'");
   await db.batch([
     ...bs.flatMap(b => [1, 2, 3, 4, 5, 6].map(d => ({ sql: 'INSERT INTO availability(barber_id,weekday,start,"end") VALUES(?,?,?,?)', args: [b.id, d, '09:00', '19:00'] }))),
@@ -62,6 +67,8 @@ const migrate = async S => {
   if (!S.has('push_subs')) st.push('CREATE TABLE IF NOT EXISTS push_subs(id INTEGER PRIMARY KEY,user_id INT,endpoint TEXT UNIQUE,p256dh TEXT,auth TEXT,created_at TEXT)');
   if (!S.has('ext_busy')) st.push('CREATE TABLE IF NOT EXISTS ext_busy(barber_id INT,s TEXT,e TEXT)', 'CREATE INDEX IF NOT EXISTS i_ext ON ext_busy(barber_id,s)');
   if (!S.has('settings')) st.push('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT)');
+  if (!has('users', 'token_ver')) st.push('ALTER TABLE users ADD COLUMN token_ver INT DEFAULT 0'); // subirlo cierra todas las sesiones de la persona
+  if (!S.has('login_attempts')) st.push('CREATE TABLE IF NOT EXISTS login_attempts(key TEXT PRIMARY KEY,n INT,first INT,until INT)');
   // Índices para las consultas frecuentes (semana por barbero, clientes, agenda)
   for (const [n, d] of [['i_cuts_b', 'cuts(barber_id,created_at)'], ['i_cuts_c', 'cuts(client_id)'], ['i_sales_b', 'sales(barber_id,created_at)'], ['i_ap', 'appointments(barber_id,starts_at)'], ['i_ap_c', 'appointments(client_id)']])
     if (!S.has(n)) st.push(`CREATE INDEX IF NOT EXISTS ${n} ON ${d}`);
@@ -75,17 +82,37 @@ const boot = async () => {
 let ready = boot();
 const isReady = () => ready.catch(e => { ready = boot(); throw e; }); // si falla (p. ej. red), el siguiente request reintenta
 
-const A = f => (q, r) => f(q, r).catch(e => r.status(500).json({ error: e.message }));
-const UC = new Map(); // caché de sesión (60 s) para no consultar la base en cada petición
+// Errores: el detalle técnico queda en el registro del servidor; la persona ve un mensaje claro.
+// Un error creado con oops() es para mostrarlo tal cual.
+const oops = m => Object.assign(new Error(m), { pub: 1 }), GENERIC = 'Algo salió mal en el servidor. Intenta de nuevo.';
+const fail = (q, r, e) => { console.error(q.method, q.path, e); if (!r.headersSent) r.status(500).json({ error: e.pub ? e.message : GENERIC }); };
+const A = f => (q, r) => f(q, r).catch(e => fail(q, r, e));
+const UC = new Map(); // caché de sesión (15 s) para no consultar la base en cada petición
+// Cookie t = id.vence.versión.firma. La versión (users.token_ver) se sube al cambiar la clave, al cerrar sesión en todos
+// los dispositivos o al desactivar a la persona: las cookies anteriores dejan de servir. Las cookies de antes (sin versión) valen como versión 0.
 const me = async q => {
-  const t = (q.headers.cookie || '').split('; ').find(c => c.startsWith('t='))?.slice(2) || '';
-  const [id, exp, s] = t.split('.');
-  if (!s || s !== sig(id + '.' + exp) || +exp < Date.now()) return;
-  const c = UC.get(id); if (c && c.t > Date.now()) return c.u;
-  const u = await one('SELECT id,name,role,must_change FROM users WHERE id=? AND active=1', [id]);
-  if (u) UC.set(id, { u, t: Date.now() + 6e4 }); return u;
+  const t = (q.headers.cookie || '').split('; ').find(c => c.startsWith('t='))?.slice(2) || '', p = t.split('.');
+  if (p.length < 3 || p.length > 4) return;
+  const [id, exp] = p, v = p.length == 4 ? p[2] : '0', s = p.at(-1);
+  if (!/^\d+$/.test(id) || !/^\d+$/.test(v) || s !== sig(p.slice(0, -1).join('.')) || +exp < Date.now()) return;
+  let c = UC.get(id);
+  if (!c || c.t < Date.now()) {
+    const u = await one('SELECT id,name,role,must_change,token_ver FROM users WHERE id=? AND active=1', [id]); if (!u) return;
+    const { token_ver, ...pub } = u; UC.set(id, c = { u: pub, v: +token_ver || 0, t: Date.now() + 15e3 });
+  }
+  return c.v == +v ? c.u : undefined;
 };
-const auth = (q, r, n) => me(q).then(u => (q.u = u) ? n() : r.status(401).set('Set-Cookie', 's=; Secure; SameSite=Strict; Path=/; Max-Age=0').json({ error: 'No autorizado' }), e => r.status(500).json({ error: e.message }));
+const COOKIE = 'HttpOnly; Secure; SameSite=Strict; Path=/';
+const issue = (r, u, v) => { const b = u.id + '.' + (Date.now() + 30 * 864e5) + '.' + (+v || 0); r.setHeader('Set-Cookie', [`t=${b}.${sig(b)}; ${COOKIE}; Max-Age=2592000`, HINT]); };
+const bye = r => r.setHeader('Set-Cookie', [`t=; ${COOKIE}; Max-Age=0`, 's=; Secure; SameSite=Strict; Path=/; Max-Age=0']);
+const revoke = async id => { await db.execute({ sql: 'UPDATE users SET token_ver=COALESCE(token_ver,0)+1 WHERE id=?', args: [id] }); UC.delete(String(id)); };
+// Con la clave inicial pendiente de cambio solo se permite lo necesario para cambiarla
+const FIRST = new Set(['/api/password', '/api/me', '/api/boot']);
+const auth = (q, r, n) => me(q).then(u => {
+  if (!(q.u = u)) return r.status(401).set('Set-Cookie', 's=; Secure; SameSite=Strict; Path=/; Max-Age=0').json({ error: 'No autorizado' });
+  if (u.must_change && !FIRST.has(q.path)) return r.status(403).json({ error: 'Primero cambia tu clave inicial', must_change: 1 });
+  n();
+}, e => fail(q, r, e));
 const adm = (q, r, n) => q.u.role == 'admin' ? n() : r.status(403).json({ error: 'Solo administradores' });
 const isA = q => q.u.role == 'admin' ? 1 : 0;
 
@@ -94,28 +121,38 @@ app.disable('x-powered-by');
 app.use(express.json({ limit: '100kb' }));
 if (!process.env.VERCEL) app.use(express.static('public'));
 app.use('/api', (q, r, n) => { r.set('Cache-Control', 'no-store'); n(); }); // datos privados: nunca en caché
-app.use((q, r, n) => isReady().then(n, e => r.status(500).json({ error: 'Base de datos: ' + e.message })));
+app.use((q, r, n) => isReady().then(n, e => fail(q, r, e)));
 // Cookie "s" (legible por la página, sin datos): indica que hay sesión, para no consultar /api/boot en visitas públicas
 const HINT = 's=1; Secure; SameSite=Strict; Path=/; Max-Age=2592000';
 
+// Límite de intentos: 5 fallos seguidos por usuario o 20 por conexión (IP) en 15 minutos bloquean 15 minutos
+const WIN = 15 * 6e4, LIM = { u: 5, ip: 20 };
+const ipOf = q => String(q.headers['x-real-ip'] || String(q.headers['x-forwarded-for'] || '').split(',')[0] || q.socket?.remoteAddress || '').trim();
+const strike = (key, lim, now) => ({ sql: `INSERT INTO login_attempts(key,n,first,until) VALUES(:k,1,:now,0) ON CONFLICT(key) DO UPDATE SET
+  until=CASE WHEN first<:old THEN 0 WHEN n+1>=:lim THEN :now+:win ELSE until END, n=CASE WHEN first<:old THEN 1 ELSE n+1 END, first=CASE WHEN first<:old THEN :now ELSE first END`,
+  args: { k: key, now, old: now - WIN, lim, win: WIN } });
 app.post('/api/login', A(async (q, r) => {
-  const u = await one('SELECT * FROM users WHERE username=? AND active=1', [String(q.body.username || '').trim().toLowerCase()]);
-  const ok = u && cr.timingSafeEqual(Buffer.from(hash(String(q.body.password || ''), u.pass.split(':')[0])), Buffer.from(u.pass));
-  if (!ok) return r.status(401).json({ error: 'Usuario o clave incorrectos' });
-  if (String(q.body.password) == DEF_PASS && !u.must_change) await db.execute({ sql: 'UPDATE users SET must_change=1 WHERE id=?', args: [u.id] }); // clave inicial: obliga a cambiarla
-  UC.delete(String(u.id));
-  const b = u.id + '.' + (Date.now() + 30 * 864e5);
-  r.setHeader('Set-Cookie', [`t=${b}.${sig(b)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=2592000`, HINT]);
+  const un = String(q.body.username || '').trim().toLowerCase().slice(0, 60), ku = 'u:' + un, ki = 'ip:' + ipOf(q), now = Date.now();
+  const lock = await one('SELECT MAX(until) t FROM login_attempts WHERE key IN (?,?)', [ku, ki]);
+  if (lock?.t > now) return r.status(429).json({ error: `Demasiados intentos. Espera ${Math.ceil((lock.t - now) / 6e4)} minutos e intenta de nuevo.` });
+  const u = await one('SELECT * FROM users WHERE username=? AND active=1', [un]);
+  if (!passOk(q.body.password, u?.pass || DUMMY)) { // con usuario inexistente se calcula igual: no revela qué usuarios existen
+    await db.batch([strike(ku, LIM.u, now), strike(ki, LIM.ip, now)], 'write'); return r.status(401).json({ error: 'Usuario o clave incorrectos' }); }
+  await db.execute({ sql: 'DELETE FROM login_attempts WHERE key=? OR first<?', args: [ku, now - 864e5] }); // también limpia registros de más de un día
+  if (String(q.body.password) == DEF_PASS && !u.must_change) await db.execute({ sql: 'UPDATE users SET must_change=1 WHERE id=?', args: [u.id] }); // clave inicial antigua: obliga a cambiarla
+  UC.delete(String(u.id)); issue(r, u, u.token_ver);
   r.json({ id: u.id, name: u.name, role: u.role });
 }));
-const DEF_PASS = 'cambiar123';
-app.put('/api/password', auth, A(async (q, r) => { // cada usuario cambia su propia clave
+const DEF_PASS = 'cambiar123', DUMMY = hash(cr.randomBytes(9).toString('hex')); // clave inicial de versiones anteriores: quien aún la tenga debe cambiarla
+app.put('/api/password', auth, A(async (q, r) => { // cada usuario cambia su propia clave; se cierran sus otras sesiones
   const u = await one('SELECT pass FROM users WHERE id=?', [q.u.id]), cur = String(q.body.current || ''), nw = String(q.body.password || '');
-  if (!cr.timingSafeEqual(Buffer.from(hash(cur, u.pass.split(':')[0])), Buffer.from(u.pass))) return r.status(400).json({ error: 'La clave actual no es correcta' });
-  if (nw.length < 6 || nw == DEF_PASS) return r.status(400).json({ error: 'La clave nueva debe tener al menos 6 caracteres y no puede ser la inicial' });
-  await db.execute({ sql: 'UPDATE users SET pass=?,must_change=0 WHERE id=?', args: [hash(nw), q.u.id] }); UC.delete(String(q.u.id)); r.json({ ok: 1 });
+  if (!passOk(cur, u.pass)) return r.status(400).json({ error: 'La clave actual no es correcta' });
+  if (nw.length < 6 || nw == DEF_PASS || nw == cur) return r.status(400).json({ error: 'La clave nueva debe tener al menos 6 caracteres y ser distinta de la actual' });
+  await db.execute({ sql: 'UPDATE users SET pass=?,must_change=0 WHERE id=?', args: [hash(nw), q.u.id] }); await revoke(q.u.id);
+  const v = await one('SELECT token_ver FROM users WHERE id=?', [q.u.id]); issue(r, q.u, v.token_ver); r.json({ ok: 1 }); // este dispositivo sigue con sesión
 }));
-app.post('/api/logout', (q, r) => { r.setHeader('Set-Cookie', ['t=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0', 's=; Secure; SameSite=Strict; Path=/; Max-Age=0']); r.json({}); });
+app.post('/api/logout', (q, r) => { bye(r); r.json({}); });
+app.post('/api/logout-all', auth, A(async (q, r) => { await revoke(q.u.id); bye(r); r.json({ ok: 1 }); })); // cierra la sesión en todos los dispositivos
 app.get('/api/me', auth, (q, r) => r.json(q.u));
 
 let CAT = null; // caché del catálogo (10 s); se invalida al editar precios/usuarios
@@ -455,9 +492,14 @@ app.post('/api/users', auth, adm, A(async (q, r) => {
   if (e && e.id != id) return r.status(409).json({ error: 'Ese usuario ya existe. Elige otro.' });
   if (id == q.u.id && (!b.active || role != 'admin')) return r.status(400).json({ error: 'No puedes desactivarte ni quitarte el rol de administrador' });
   const em = String(b.email || '').trim().toLowerCase() || null; if (em && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return r.status(400).json({ error: 'Revisa el correo' });
-  if (id) await db.execute({ sql: 'UPDATE users SET name=?,username=?,role=?,active=?,email=?' + (b.password ? ',pass=?,must_change=1' : '') + ' WHERE id=?', args: [nm, un, role, b.active ? 1 : 0, em, ...(b.password ? [hash(b.password)] : []), id] });
-  else await db.execute({ sql: 'INSERT INTO users(name,username,pass,role,must_change,email) VALUES(?,?,?,?,1,?)', args: [nm, un, hash(b.password || DEF_PASS), role, em] });
-  CAT = null; UC.clear(); r.json({ ok: 1 });
+  const pw = String(b.password || '');
+  if (pw && id == q.u.id) return r.status(400).json({ error: 'Para cambiar tu propia clave usa "Cambiar mi clave" en tu cuenta' });
+  if (pw && pw.length < 6) return r.status(400).json({ error: 'La clave temporal debe tener al menos 6 caracteres' });
+  // Nueva clave o desactivación: se cierran todas las sesiones abiertas de esa persona
+  if (id) await db.execute({ sql: 'UPDATE users SET name=?,username=?,role=?,active=?,email=?' + (pw ? ',pass=?,must_change=1' : '') + (pw || !b.active ? ',token_ver=COALESCE(token_ver,0)+1' : '') + ' WHERE id=?', args: [nm, un, role, b.active ? 1 : 0, em, ...(pw ? [hash(pw)] : []), id] });
+  const temp = !id && !pw ? tempPass() : null; // sin clave escrita: se genera una aleatoria y se muestra una sola vez al administrador
+  if (!id) await db.execute({ sql: 'INSERT INTO users(name,username,pass,role,must_change,email) VALUES(?,?,?,?,1,?)', args: [nm, un, hash(pw || temp), role, em] });
+  CAT = null; UC.clear(); r.json({ ok: 1, temp });
 }));
 
 // ---- Exportación CSV (sesión admin, o ?key=EXPORT_KEY para Google Sheets IMPORTDATA) ----
@@ -469,9 +511,28 @@ const EX = {
 };
 const csv = rows => rows.length ? [Object.keys(rows[0]).join(','), ...rows.map(o => Object.values(o).map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(','))].join('\n') : '';
 app.get('/api/export/:n', A(async (q, r) => {
-  const u = await me(q); if (!((KEY && q.query.key === KEY) || u?.role == 'admin')) return r.sendStatus(401);
+  const u = await me(q); if (!((KEY && q.query.key === KEY) || (u?.role == 'admin' && !u.must_change))) return r.sendStatus(401);
   const sql = EX[q.params.n.replace('.csv', '')]; if (!sql) return r.sendStatus(404);
   r.type('text/csv; charset=utf-8').send('\ufeff' + csv(await Q(sql)));
+}));
+
+// ---- Copia de seguridad completa (solo administradores): archivo .sql con la estructura y todos los datos ----
+// Se restaura en una base nueva con: turso db shell <base-nueva> < archivo.sql  (o sqlite3 nueva.db < archivo.sql)
+const sqlVal = v => v == null ? 'NULL' : typeof v == 'number' || typeof v == 'bigint' ? String(v) : v instanceof ArrayBuffer ? "X'" + Buffer.from(v).toString('hex') + "'" : "'" + String(v).replace(/'/g, "''") + "'";
+app.get('/api/backup', auth, adm, A(async (q, r) => {
+  const objs = await Q("SELECT type,name,sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_litestream%' AND name NOT LIKE 'libsql_%' ORDER BY type='index',name");
+  const day = today(), out = [`-- Copia de seguridad de ÁUREO · ${day} ${ts().slice(11)} (hora Colombia)`, '-- Contiene datos personales y claves cifradas: guárdala en un lugar privado.', 'PRAGMA foreign_keys=OFF;', 'BEGIN TRANSACTION;'];
+  const counts = {};
+  for (const o of objs) {
+    out.push(o.sql + ';');
+    if (o.type != 'table' || o.name == 'login_attempts') continue;
+    const rows = (await db.execute(`SELECT * FROM "${o.name.replace(/"/g, '""')}"`)), cols = rows.columns.map(c => '"' + c.replace(/"/g, '""') + '"').join(',');
+    counts[o.name] = rows.rows.length;
+    for (const x of rows.rows) out.push(`INSERT INTO "${o.name}"(${cols}) VALUES(${rows.columns.map((c, i) => sqlVal(x[i])).join(',')});`);
+  }
+  out.push('COMMIT;', '-- Filas por tabla: ' + JSON.stringify(counts));
+  const body = require('zlib').gzipSync(out.join('\n') + '\n'); // comprimido para el envío; el navegador guarda el .sql normal
+  r.set({ 'Content-Type': 'application/sql; charset=utf-8', 'Content-Encoding': 'gzip', 'Content-Disposition': `attachment; filename="aureo-respaldo-${day}.sql"`, 'X-Backup-Rows': JSON.stringify(counts) }).send(body);
 }));
 
 // ---- Calendario y avisos ----------------------------------------------------------------------
@@ -538,6 +599,31 @@ function parseBusy(text, from, to) { // → [[inicio ms, fin ms]] de los eventos
   }
   return out;
 }
+// Descarga segura del calendario: solo a direcciones públicas de internet (nunca a la red interna del servidor),
+// máximo 3 redirecciones, 8 s y 5 MB. ALLOW_LOCAL_ICS=1 permite direcciones locales solo en pruebas fuera de Vercel.
+const dns = require('dns').promises, net = require('net');
+const privIp = ip => {
+  if (net.isIPv6(ip)) { const v = ip.toLowerCase(), m = v.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/); if (m) return privIp(m[1]); if (/^::(ffff:)?[0-9a-f]/.test(v)) return true; // IPv4 escrita en hexadecimal
+    return v == '::' || v == '::1' || /^f[cd]/.test(v) || /^fe[89ab]/.test(v) || /^ff/.test(v) || /^64:ff9b:/.test(v); }
+  const [a, b] = ip.split('.').map(Number);
+  return a == 0 || a == 10 || a == 127 || a >= 224 || (a == 100 && b >= 64 && b < 128) || (a == 169 && b == 254) || (a == 172 && b >= 16 && b < 32) || (a == 192 && b == 168) || (a == 198 && (b == 18 || b == 19));
+};
+const LOCAL_OK = !process.env.VERCEL && process.env.ALLOW_LOCAL_ICS == '1';
+async function safeFetch(url, limit = 5e6) {
+  const end = Date.now() + 8000;
+  for (let hop = 0; hop <= 3; hop++) {
+    const x = new URL(url); if (!extUrl(x.href)) throw oops('Ese enlace no está permitido');
+    const host = x.hostname.replace(/^\[|\]$/g, ''), ips = net.isIP(host) ? [host] : (await dns.lookup(host, { all: true }).catch(() => { throw oops('No encontramos ese calendario: revisa el enlace'); })).map(a => a.address);
+    if (!LOCAL_OK && (!ips.length || ips.some(privIp))) throw oops('Ese enlace no está permitido');
+    const res = await fetch(x.href, { signal: AbortSignal.timeout(Math.max(1, end - Date.now())), headers: { Accept: 'text/calendar' }, redirect: 'manual' });
+    if (res.status >= 300 && res.status < 400 && res.headers.get('location')) { res.body?.cancel().catch(() => {}); url = new URL(res.headers.get('location'), x).href; continue; }
+    if (!res.ok) throw oops(res.status == 404 || res.status == 403 ? 'El enlace ya no funciona o no es público' : 'El calendario respondió ' + res.status);
+    const rd = res.body.getReader(), parts = []; let n = 0;
+    for (;;) { const { done, value } = await rd.read(); if (done) break; n += value.length; if (n > limit) { rd.cancel().catch(() => {}); throw oops('El calendario es demasiado grande'); } parts.push(value); }
+    return Buffer.concat(parts).toString('utf8');
+  }
+  throw oops('El enlace redirige demasiadas veces');
+}
 const SYNC = {};
 async function extSync(id, url) { // descarga el calendario y reemplaza los bloqueos guardados
   url = url || (await one('SELECT ext_url FROM users WHERE id=?', [id]))?.ext_url; if (!url) return 0;
@@ -545,17 +631,16 @@ async function extSync(id, url) { // descarga el calendario y reemplaza los bloq
   return SYNC[id] = (async () => {
     try {
       const g = await cfgGet(), from = Date.now() - 864e5, to = Date.now() + (Math.min(g.horizon_days, 90) + 2) * 864e5;
-      const res = await fetch(url, { signal: AbortSignal.timeout(8000), headers: { Accept: 'text/calendar' }, redirect: 'follow' });
-      if (!res.ok) throw Error(res.status == 404 || res.status == 403 ? 'El enlace ya no funciona o no es público' : 'El calendario respondió ' + res.status);
-      const txt = await res.text(); if (txt.length > 5e6) throw Error('El calendario es demasiado grande');
-      if (!/BEGIN:VCALENDAR/.test(txt)) throw Error('Ese enlace no es un calendario (.ics)');
+      const txt = await safeFetch(url);
+      if (!/BEGIN:VCALENDAR/.test(txt)) throw oops('Ese enlace no es un calendario (.ics)');
       const busy = parseBusy(txt, from, to);
       await db.batch([{ sql: 'DELETE FROM ext_busy WHERE barber_id=?', args: [id] }, ...busy.slice(0, 3000).map(([a, b]) => ({ sql: 'INSERT INTO ext_busy(barber_id,s,e) VALUES(?,?,?)', args: [id, loc(a), loc(b)] })),
         { sql: 'UPDATE users SET ext_at=?,ext_err=NULL WHERE id=?', args: [Date.now(), id] }], 'write');
       return busy.length;
     } catch (e) {
-      const m = e.name == 'TimeoutError' ? 'El calendario tardó demasiado en responder' : /Invalid|parse|Expected/i.test(e.message) ? 'No pudimos leer ese calendario' : e.message;
-      await db.execute({ sql: 'UPDATE users SET ext_at=?,ext_err=? WHERE id=?', args: [Date.now(), m, id] }); throw Error(m);
+      const m = e.name == 'TimeoutError' ? 'El calendario tardó demasiado en responder' : e.pub ? e.message : /Invalid|parse|Expected/i.test(e.message) ? 'No pudimos leer ese calendario' : 'No pudimos descargar ese calendario';
+      if (!e.pub) console.error('Calendario', id, e);
+      await db.execute({ sql: 'UPDATE users SET ext_at=?,ext_err=? WHERE id=?', args: [Date.now(), m, id] }); throw oops(m);
     } finally { delete SYNC[id]; }
   })();
 }
@@ -676,7 +761,8 @@ app.put('/api/sync/email', auth, A(async (q, r) => {
 app.post('/api/sync/email-test', auth, A(async (q, r) => {
   if (!mailOn()) return r.status(400).json({ error: 'Falta configurar el correo que envía las invitaciones' });
   const u = await one('SELECT email,name FROM users WHERE id=?', [q.u.id]); if (!okMail(u?.email)) return r.status(400).json({ error: 'Primero guarda tu correo' });
-  await mailer().sendMail({ from: { name: 'ÁUREO Barbería', address: MAIL_FROM }, to: u.email, subject: 'ÁUREO · Invitaciones activadas', text: `Hola ${u.name.split(' ')[0]}, desde ahora cada cita nueva, cambio o cancelación te llega a este correo y queda en tu calendario.` });
+  await mailer().sendMail({ from: { name: 'ÁUREO Barbería', address: MAIL_FROM }, to: u.email, subject: 'ÁUREO · Invitaciones activadas', text: `Hola ${u.name.split(' ')[0]}, desde ahora cada cita nueva, cambio o cancelación te llega a este correo y queda en tu calendario.` })
+    .catch(e => { console.error('Correo de prueba', e); throw oops(e.responseCode == 535 || e.code == 'EAUTH' ? 'El correo que envía rechazó la clave de aplicación: revisa GMAIL_APP_PASSWORD en Vercel' : 'No se pudo enviar el correo de prueba (' + (e.code || e.responseCode || 'error') + ')'); });
   r.json({ ok: 1 });
 }));
 
