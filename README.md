@@ -16,6 +16,8 @@ Sistema de gestión de la barbería: reservas públicas (QR), registro de cortes
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Opcional: llaves de los avisos push. Si no están, la app las genera sola la primera vez y las guarda en la base de datos. |
 | `GMAIL_USER`, `GMAIL_APP_PASSWORD` | Opcional: cuenta de Gmail que envía a cada barbero sus citas como invitación de calendario (gratis). La contraseña es una "contraseña de aplicación" de Google, no la clave normal. También sirve `SMTP_URL` + `MAIL_FROM` con otro proveedor. |
 | `EXPORT_KEY` | Opcional: exportar CSV con `?key=`. |
+| `INIT_PASS` | Solo para una base nueva: clave inicial de los usuarios de ejemplo. Sin ella se generan claves aleatorias y se muestran una vez en el registro del servidor. |
+| `ALLOW_LOCAL_ICS` | Solo pruebas locales (`1`): permite calendarios personales en direcciones locales. En Vercel no tiene efecto. |
 
 La función corre en `gru1` (São Paulo): crea la base de Turso en la región más cercana para que cada consulta sea rápida.
 
@@ -26,5 +28,24 @@ Colores definidos como variables CSS en `public/index.html` (`:root`): carbón `
 ## Local
 
 ```bash
-npm install && npm start   # http://localhost:3000 · usuario admin1 / cambiar123
+npm install
+INIT_PASS=prueba123 npm start   # http://localhost:3000 · usuario admin1 / prueba123 (pide cambiarla)
+npm test                        # pruebas de seguridad sobre una base temporal
 ```
+
+## Seguridad de las sesiones
+
+- Cambiar la clave, usar "Cerrar sesión en todos mis dispositivos", poner una clave nueva a alguien o desactivarlo cierra todas sus sesiones abiertas.
+- 5 intentos fallidos seguidos bloquean ese usuario 15 minutos (20 por conexión).
+- Mientras alguien tenga una clave temporal, el servidor solo le permite cambiarla.
+
+## Copia de respaldo de la base (antes de cualquier migración)
+
+Con la [CLI de Turso](https://docs.turso.tech/cli/introduction) y la sesión iniciada (`turso auth login`):
+
+```bash
+turso db list                                            # nombre de la base de producción
+turso db shell <base> .dump > respaldo-$(date +%F).sql   # copia en un archivo
+turso db create aureo-staging --from-db <base>           # copia para pruebas
+```
+
