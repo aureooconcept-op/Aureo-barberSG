@@ -74,10 +74,36 @@ const migrate = async S => {
     if (!S.has(n)) st.push(`CREATE INDEX IF NOT EXISTS ${n} ON ${d}`);
   if (st.length) await db.batch(st, 'write');
 };
+
+// ---- Fase 1 multi-negocio: solo agrega. Todo lo existente pasa a ser del negocio 1 (ÁUREO) ----
+// El código todavía lee como antes; las filas nuevas toman business_id = 1 por defecto.
+// Volver a la versión anterior es seguro: ignora las columnas y tablas nuevas.
+const TENANT_TABLES = ['clients', 'services', 'products', 'cuts', 'sales', 'appointments', 'availability', 'timeoff', 'payouts', 'push_subs', 'ext_busy'];
+const migrateTenancy = async S => {
+  const has = (t, c) => !!S.get(t)?.has(c), st = [];
+  if (!S.has('businesses')) st.push(`CREATE TABLE IF NOT EXISTS businesses(id INTEGER PRIMARY KEY,slug TEXT UNIQUE NOT NULL,name TEXT NOT NULL,type TEXT DEFAULT 'barberia',status TEXT DEFAULT 'activo',plan TEXT,timezone TEXT DEFAULT 'America/Bogota',created_at TEXT DEFAULT ${NOW})`);
+  st.push("INSERT OR IGNORE INTO businesses(id,slug,name,type) VALUES(1,'aureo',COALESCE((SELECT NULLIF(value,'') FROM settings WHERE key='biz_name'),'ÁUREO'),'barberia')");
+  for (const t of TENANT_TABLES) if (S.has(t) && !has(t, 'business_id')) st.push(`ALTER TABLE ${t} ADD COLUMN business_id INT NOT NULL DEFAULT 1`);
+  if (!S.has('memberships')) st.push(`CREATE TABLE IF NOT EXISTS memberships(id INTEGER PRIMARY KEY,user_id INT NOT NULL,business_id INT NOT NULL,role TEXT NOT NULL CHECK(role IN('owner','admin','staff')),perms TEXT,model TEXT DEFAULT 'silla',lunch TEXT,active INT DEFAULT 1,created_at TEXT DEFAULT ${NOW},UNIQUE(user_id,business_id))`);
+  if (!S.has('business_settings')) st.push('CREATE TABLE IF NOT EXISTS business_settings(business_id INT NOT NULL,key TEXT NOT NULL,value TEXT,PRIMARY KEY(business_id,key))');
+  await db.batch(st, 'write');
+};
+// Mientras el código siga usando users y settings, membresías y ajustes por negocio se mantienen copiados (fase 1).
+// El administrador activo más antiguo queda como dueño de ÁUREO; se podrá cambiar en la fase 3.
+const syncTenancy = () => db.batch([
+  "INSERT INTO memberships(user_id,business_id,role,model,lunch,active) SELECT id,1,CASE role WHEN 'admin' THEN 'admin' ELSE 'staff' END,model,lunch,active FROM users u WHERE NOT EXISTS(SELECT 1 FROM memberships m WHERE m.user_id=u.id AND m.business_id=1)",
+  "UPDATE memberships AS m SET role=CASE WHEN u.role='admin' THEN CASE WHEN m.role='owner' THEN 'owner' ELSE 'admin' END ELSE 'staff' END,model=u.model,lunch=u.lunch,active=u.active FROM users u WHERE u.id=m.user_id AND m.business_id=1",
+  "UPDATE memberships SET role='owner' WHERE business_id=1 AND NOT EXISTS(SELECT 1 FROM memberships WHERE business_id=1 AND role='owner' AND active=1) AND user_id=(SELECT MIN(id) FROM users WHERE role='admin' AND active=1)",
+  "INSERT INTO business_settings(business_id,key,value) SELECT 1,key,value FROM settings WHERE key NOT LIKE 'vapid%' ON CONFLICT(business_id,key) DO UPDATE SET value=excluded.value"
+], 'write');
+const syncSoft = () => syncTenancy().catch(e => console.error('Copia a membresías/ajustes por negocio:', e)); // no interrumpe a la persona
+
 const boot = async () => {
   let S = await schema();
   if (!S.has('users')) { await init(); S = await schema(); }
   await migrate(S).catch(e => { if (!/duplicate/i.test(e.message)) throw e; });
+  await migrateTenancy(await schema()).catch(e => { if (!/duplicate/i.test(e.message)) throw e; });
+  await syncTenancy();
 };
 let ready = boot();
 const isReady = () => ready.catch(e => { ready = boot(); throw e; }); // si falla (p. ej. red), el siguiente request reintenta
@@ -321,7 +347,7 @@ app.get('/api/settings', auth, adm, A(async (q, r) => r.json({ ...(await cfgGet(
 app.put('/api/settings', auth, adm, A(async (q, r) => {
   const v = [...Object.keys(NUM).filter(k => q.body[k] != null).map(k => [k, Math.min(k.endsWith('_pct') ? 100 : 1e9, Math.max(MIN[k] || 0, +q.body[k] || NUM[k]))]), ...STR.filter(k => q.body[k] != null).map(k => [k, String(q.body[k]).trim().slice(0, 120)])];
   await db.batch([...v.map(([k, x]) => ({ sql: 'INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', args: [k, x] })),
-    ...(q.body.models || []).map(m => ({ sql: "UPDATE users SET model=? WHERE id=? AND role='barbero'", args: [m.model == 'split' ? 'split' : 'silla', m.id] }))], 'write'); CF = null; r.json({ ok: 1 });
+    ...(q.body.models || []).map(m => ({ sql: "UPDATE users SET model=? WHERE id=? AND role='barbero'", args: [m.model == 'split' ? 'split' : 'silla', m.id] }))], 'write'); CF = null; await syncSoft(); r.json({ ok: 1 });
 }));
 app.get('/api/week', auth, A(async (q, r) => {
   const u = isA(q) ? null : q.u.id, st = mon(/^\d{4}-\d\d-\d\d$/.test(q.query.start || '') ? q.query.start : today()), p = { f: st + ' 00:00:00', t: addD(st, 6) + ' 23:59:59', u }, W = 'created_at BETWEEN :f AND :t';
@@ -452,7 +478,7 @@ app.post('/api/public/resched', A(async (q, r) => {
 }));
 app.put('/api/lunch', auth, A(async (q, r) => { // el barbero fija su almuerzo; el admin el de cualquiera
   const id = isA(q) ? +q.body.barber_id : q.u.id, v = /^\d\d:\d\d$/.test(q.body.lunch || '') ? q.body.lunch : null; if (!id) return r.status(400).json({ error: 'Falta el barbero' });
-  await db.execute({ sql: "UPDATE users SET lunch=? WHERE id=? AND role='barbero'", args: [v, id] }); CAT = null; r.json({ ok: 1 });
+  await db.execute({ sql: "UPDATE users SET lunch=? WHERE id=? AND role='barbero'", args: [v, id] }); CAT = null; await syncSoft(); r.json({ ok: 1 });
 }));
 app.delete('/api/clients/:id', auth, adm, A(async (q, r) => { // derecho de supresión: borra los datos personales, conserva los números
   await db.batch([{ sql: 'UPDATE cuts SET client_id=NULL WHERE client_id=?', args: [q.params.id] }, { sql: "UPDATE appointments SET status='cancelada',client_id=NULL WHERE client_id=?", args: [q.params.id] }, { sql: 'DELETE FROM clients WHERE id=?', args: [q.params.id] }], 'write'); r.json({ ok: 1 });
@@ -499,7 +525,7 @@ app.post('/api/users', auth, adm, A(async (q, r) => {
   if (id) await db.execute({ sql: 'UPDATE users SET name=?,username=?,role=?,active=?,email=?' + (pw ? ',pass=?,must_change=1' : '') + (pw || !b.active ? ',token_ver=COALESCE(token_ver,0)+1' : '') + ' WHERE id=?', args: [nm, un, role, b.active ? 1 : 0, em, ...(pw ? [hash(pw)] : []), id] });
   const temp = !id && !pw ? tempPass() : null; // sin clave escrita: se genera una aleatoria y se muestra una sola vez al administrador
   if (!id) await db.execute({ sql: 'INSERT INTO users(name,username,pass,role,must_change,email) VALUES(?,?,?,?,1,?)', args: [nm, un, hash(pw || temp), role, em] });
-  CAT = null; UC.clear(); r.json({ ok: 1, temp });
+  CAT = null; UC.clear(); await syncSoft(); r.json({ ok: 1, temp });
 }));
 
 // ---- Exportación CSV (sesión admin, o ?key=EXPORT_KEY para Google Sheets IMPORTDATA) ----
@@ -514,6 +540,18 @@ app.get('/api/export/:n', A(async (q, r) => {
   const u = await me(q); if (!((KEY && q.query.key === KEY) || (u?.role == 'admin' && !u.must_change))) return r.sendStatus(401);
   const sql = EX[q.params.n.replace('.csv', '')]; if (!sql) return r.sendStatus(404);
   r.type('text/csv; charset=utf-8').send('\ufeff' + csv(await Q(sql)));
+}));
+
+// ---- Verificación de la preparación multi-negocio (fase 1): todo debe pertenecer al negocio 1 ----
+app.get('/api/tenancy', auth, adm, A(async (q, r) => {
+  const [biz, tables, mem, set, owner] = await Promise.all([
+    one('SELECT id,slug,name,type,status FROM businesses WHERE id=1'),
+    Promise.all(TENANT_TABLES.map(async t => ({ t, ...(await one(`SELECT COUNT(*) rows,SUM(business_id IS NOT 1) other FROM ${t}`)) }))),
+    one('SELECT (SELECT COUNT(*) FROM users) users,(SELECT COUNT(*) FROM memberships WHERE business_id=1) members'),
+    one("SELECT (SELECT COUNT(*) FROM settings WHERE key NOT LIKE 'vapid%') settings,(SELECT COUNT(*) FROM business_settings WHERE business_id=1) copied"),
+    one("SELECT u.name FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.business_id=1 AND m.role='owner' AND m.active=1")]);
+  const t2 = tables.map(x => ({ t: x.t, rows: x.rows, other: x.other || 0 }));
+  r.json({ ok: !!biz && t2.every(x => !x.other) && mem.users == mem.members && set.settings == set.copied, business: biz, owner: owner?.name || null, tables: t2, members: mem, settings: set });
 }));
 
 // ---- Copia de seguridad completa (solo administradores): archivo .sql con la estructura y todos los datos ----
