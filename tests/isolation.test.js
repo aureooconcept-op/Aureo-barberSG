@@ -168,8 +168,8 @@ test('12. reserva pública: cada enlace lleva a su negocio; un servicio ajeno o 
   const ap = (await pub('public/appt?t=' + ids.tok2)).body; assert.equal(ap.slug, 'otra'); assert.equal(ap.bizName, 'Otra Barbería');
 });
 
-test('13. copia completa y verificación: la copia es solo de ÁUREO; la verificación muestra cada negocio por separado', async () => {
-  assert.equal((await A2('backup')).status, 403);
+test('13. copia completa y verificación: ningún negocio descarga la copia completa; la verificación muestra cada negocio por separado', async () => {
+  assert.equal((await A2('backup')).status, 404); assert.equal((await A1('backup')).status, 404); // la copia completa está en la página central
   const t2 = (await A2('tenancy')).body; assert.equal(t2.ok, true); assert.equal(t2.business.slug, 'otra'); assert.equal(t2.owner, 'Jefa Otra');
   assert.equal(t2.tables.find(t => t.t == 'cuts').rows, 1);
   const t1 = (await A1('tenancy')).body; assert.equal(t1.business.slug, 'aureo'); assert.equal(t1.businesses, 2);

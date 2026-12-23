@@ -81,10 +81,13 @@ const migrate = async S => {
 const TENANT_TABLES = ['clients', 'services', 'products', 'cuts', 'sales', 'appointments', 'availability', 'timeoff', 'payouts', 'push_subs', 'ext_busy'];
 const migrateTenancy = async S => {
   const has = (t, c) => !!S.get(t)?.has(c), st = [];
-  if (!S.has('businesses')) st.push(`CREATE TABLE IF NOT EXISTS businesses(id INTEGER PRIMARY KEY,slug TEXT UNIQUE NOT NULL,name TEXT NOT NULL,type TEXT DEFAULT 'barberia',status TEXT DEFAULT 'activo',plan TEXT,timezone TEXT DEFAULT 'America/Bogota',created_at TEXT DEFAULT ${NOW})`);
+  if (!S.has('businesses')) st.push(`CREATE TABLE IF NOT EXISTS businesses(id INTEGER PRIMARY KEY,slug TEXT UNIQUE NOT NULL,name TEXT NOT NULL,type TEXT DEFAULT 'barberia',status TEXT DEFAULT 'activo',plan TEXT,timezone TEXT DEFAULT 'America/Bogota',contact TEXT,notes TEXT,created_at TEXT DEFAULT ${NOW})`);
   st.push("INSERT OR IGNORE INTO businesses(id,slug,name,type) VALUES(1,'aureo',COALESCE((SELECT NULLIF(value,'') FROM settings WHERE key='biz_name'),'ÁUREO'),'barberia')");
   for (const t of TENANT_TABLES) if (S.has(t) && !has(t, 'business_id')) st.push(`ALTER TABLE ${t} ADD COLUMN business_id INT NOT NULL DEFAULT 1`);
   if (!S.has('memberships')) st.push(`CREATE TABLE IF NOT EXISTS memberships(id INTEGER PRIMARY KEY,user_id INT NOT NULL,business_id INT NOT NULL,role TEXT NOT NULL CHECK(role IN('owner','admin','staff')),perms TEXT,model TEXT DEFAULT 'silla',lunch TEXT,active INT DEFAULT 1,created_at TEXT DEFAULT ${NOW},UNIQUE(user_id,business_id))`);
+  if (!has('users', 'is_superadmin')) st.push('ALTER TABLE users ADD COLUMN is_superadmin INT NOT NULL DEFAULT 0'); // cuenta de la plataforma: no pertenece a ningún negocio
+  if (!S.has('audit_log')) st.push(`CREATE TABLE IF NOT EXISTS audit_log(id INTEGER PRIMARY KEY,at TEXT DEFAULT ${NOW},actor INT,action TEXT,business_id INT,detail TEXT)`);
+  if (S.has('businesses') && !has('businesses', 'contact')) st.push('ALTER TABLE businesses ADD COLUMN contact TEXT', 'ALTER TABLE businesses ADD COLUMN notes TEXT');
   if (!S.has('business_settings')) st.push('CREATE TABLE IF NOT EXISTS business_settings(business_id INT NOT NULL,key TEXT NOT NULL,value TEXT,PRIMARY KEY(business_id,key))');
   // Fase 2: únicos por negocio. Conviven con los únicos anteriores (así una versión anterior sigue funcionando);
   // los anteriores se quitan con relaxUniques() cuando exista un segundo negocio.
@@ -96,7 +99,7 @@ const migrateTenancy = async S => {
 // Desde la fase 2 las membresías y los ajustes por negocio son la fuente de verdad. Al arrancar solo se completa lo que falte:
 // un usuario sin ningún acceso (creado por una versión anterior) entra a ÁUREO, y ÁUREO siempre tiene un dueño.
 const syncTenancy = () => db.batch([
-  "INSERT INTO memberships(user_id,business_id,role,model,lunch,active) SELECT id,1,CASE role WHEN 'admin' THEN 'admin' ELSE 'staff' END,model,lunch,active FROM users u WHERE NOT EXISTS(SELECT 1 FROM memberships m WHERE m.user_id=u.id)",
+  "INSERT INTO memberships(user_id,business_id,role,model,lunch,active) SELECT id,1,CASE role WHEN 'admin' THEN 'admin' ELSE 'staff' END,model,lunch,active FROM users u WHERE COALESCE(u.is_superadmin,0)=0 AND NOT EXISTS(SELECT 1 FROM memberships m WHERE m.user_id=u.id)",
   "UPDATE memberships SET role='owner' WHERE business_id=1 AND NOT EXISTS(SELECT 1 FROM memberships WHERE business_id=1 AND role='owner' AND active=1) AND user_id=(SELECT MIN(user_id) FROM memberships WHERE business_id=1 AND role='admin' AND active=1)",
   "INSERT INTO business_settings(business_id,key,value) SELECT 1,key,value FROM settings WHERE key NOT LIKE 'vapid%' ON CONFLICT(business_id,key) DO NOTHING"
 ], 'write');
@@ -146,6 +149,7 @@ const UC = new Map(); // caché de sesión (15 s) para no consultar la base en c
 // los dispositivos o al desactivar a la persona: las cookies anteriores dejan de servir. Las cookies de antes (sin versión) valen como versión 0.
 const me = async q => {
   const t = (q.headers.cookie || '').split('; ').find(c => c.startsWith('t='))?.slice(2) || '', p = t.split('.');
+  if (p[0] == 's' && p.length == 6) return support(p);
   if (p.length < 3 || p.length > 4) return;
   const [id, exp] = p, v = p.length == 4 ? p[2] : '0', s = p.at(-1);
   if (!/^\d+$/.test(id) || !/^\d+$/.test(v) || s !== sig(p.slice(0, -1).join('.')) || +exp < Date.now()) return;
@@ -153,12 +157,20 @@ const me = async q => {
   if (!c || c.t < Date.now()) {
     // Negocio de la sesión: el de su membresía activa (en la fase 3 se podrá elegir entre varios). El rol sale de la membresía.
     const u = await one(`SELECT u.id,u.name,u.must_change,u.token_ver,m.business_id b,m.role mrole FROM users u JOIN memberships m ON m.user_id=u.id AND m.active=1
-      JOIN businesses z ON z.id=m.business_id AND z.status='activo' WHERE u.id=? AND u.active=1 ORDER BY m.business_id LIMIT 1`, [id]); if (!u) return;
+      JOIN businesses z ON z.id=m.business_id AND z.status IN ('activo','prueba') WHERE u.id=? AND u.active=1 ORDER BY m.business_id LIMIT 1`, [id]); if (!u) return;
     const { token_ver, mrole, ...pub } = u; pub.role = mrole == 'staff' ? 'barbero' : 'admin'; pub.owner = mrole == 'owner' ? 1 : 0;
     UC.set(id, c = { u: pub, v: +token_ver || 0, t: Date.now() + 15e3 });
   }
   return c.v == +v ? c.u : undefined;
 };
+// Soporte: el superadmin ve el panel de un negocio como su dueño, SOLO LECTURA, por 2 horas. Cookie t = s.superadmin.negocio.vence.versión.firma
+const support = async ([, id, b, exp, v, s]) => {
+  if (![id, b, exp, v].every(x => /^\d+$/.test(x)) || s !== sig('soporte.' + [id, b, exp, v].join('.')) || +exp < Date.now()) return;
+  const u = await one("SELECT u.name,u.token_ver,z.status FROM users u JOIN businesses z ON z.id=? WHERE u.id=? AND u.is_superadmin=1 AND u.active=1", [b, id]);
+  if (!u || +u.token_ver != +v || u.status == 'suspendido') return;
+  return { id: +id, name: 'Soporte · ' + u.name, role: 'admin', owner: 0, must_change: 0, b: +b, ro: 1 };
+};
+const supportCookie = (u, b) => { const x = ['s', u.id, b, Date.now() + 2 * 36e5, +u.token_ver || 0].join('.'); return `t=${x}.${sig('soporte.' + x.slice(2))}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=7200`; };
 const COOKIE = 'HttpOnly; Secure; SameSite=Strict; Path=/';
 const issue = (r, u, v) => { const b = u.id + '.' + (Date.now() + 30 * 864e5) + '.' + (+v || 0); r.setHeader('Set-Cookie', [`t=${b}.${sig(b)}; ${COOKIE}; Max-Age=2592000`, HINT]); };
 const bye = r => r.setHeader('Set-Cookie', [`t=; ${COOKIE}; Max-Age=0`, 's=; Secure; SameSite=Strict; Path=/; Max-Age=0']);
@@ -168,6 +180,7 @@ const FIRST = new Set(['/api/password', '/api/me', '/api/boot']);
 const auth = (q, r, n) => me(q).then(u => {
   if (!(q.u = u)) return r.status(401).set('Set-Cookie', 's=; Secure; SameSite=Strict; Path=/; Max-Age=0').json({ error: 'No autorizado' });
   if (u.must_change && !FIRST.has(q.path)) return r.status(403).json({ error: 'Primero cambia tu clave inicial', must_change: 1 });
+  if (u.ro && (q.method != 'GET' || /^\/api\/(sync|push|backup)/.test(q.path))) return r.status(403).json({ error: 'Modo soporte: solo lectura. Para hacer cambios, entra con una cuenta del negocio.' });
   q.b = u.b; n(); // q.b = negocio de la sesión: TODA consulta de datos lo usa; nunca se toma del navegador
 }, e => fail(q, r, e));
 const adm = (q, r, n) => q.u.role == 'admin' ? n() : r.status(403).json({ error: 'Solo administradores' });
@@ -192,7 +205,7 @@ app.post('/api/login', A(async (q, r) => {
   const un = String(q.body.username || '').trim().toLowerCase().slice(0, 60), ku = 'u:' + un, ki = 'ip:' + ipOf(q), now = Date.now();
   const lock = await one('SELECT MAX(until) t FROM login_attempts WHERE key IN (?,?)', [ku, ki]);
   if (lock?.t > now) return r.status(429).json({ error: `Demasiados intentos. Espera ${Math.ceil((lock.t - now) / 6e4)} minutos e intenta de nuevo.` });
-  const u = await one(`SELECT u.*,m.role mrole FROM users u LEFT JOIN memberships m ON m.id=(SELECT m2.id FROM memberships m2 JOIN businesses z ON z.id=m2.business_id AND z.status='activo'
+  const u = await one(`SELECT u.*,m.role mrole FROM users u LEFT JOIN memberships m ON m.id=(SELECT m2.id FROM memberships m2 JOIN businesses z ON z.id=m2.business_id AND z.status IN ('activo','prueba')
     WHERE m2.user_id=u.id AND m2.active=1 ORDER BY m2.business_id LIMIT 1) WHERE u.username=? AND u.active=1`, [un]);
   if (u && !u.mrole) u.pass = DUMMY + 'x'; // sin acceso activo a ningún negocio: se trata como clave incorrecta
   if (!passOk(q.body.password, u?.pass || DUMMY)) { // con usuario inexistente se calcula igual: no revela qué usuarios existen
@@ -225,7 +238,7 @@ const ownBarber = async (b, id) => !!(+id && await one("SELECT 1 x FROM membersh
 const NOT_HERE = r => r.status(404).json({ error: 'No encontrado' });
 const view = (q, c) => isA(q) ? c : { services: c.services, products: c.products.map(({ cost, ...x }) => x), barbers: c.barbers.filter(b => b.id == q.u.id) };
 app.get('/api/catalog', auth, A(async (q, r) => r.json(view(q, await catalog(q.b)))));
-app.get('/api/boot', auth, A(async (q, r) => r.set('Set-Cookie', HINT).json({ u: q.u, ...view(q, await catalog(q.b)) }))); // sesión + catálogo en una sola petición
+app.get('/api/boot', auth, A(async (q, r) => r.set('Set-Cookie', HINT).json({ u: q.u, biz: await one('SELECT id,slug,name,status FROM businesses WHERE id=?', [q.b]), ...view(q, await catalog(q.b)) }))); // sesión + catálogo en una sola petición
 app.put('/api/catalog/:t', auth, adm, A(async (q, r) => {
   const t = q.params.t; if (!['services', 'products'].includes(t)) return r.sendStatus(404);
   const P = t == 'products', ins = P ? 'INSERT INTO products(name,price,active,cost,business_id) VALUES(?,?,?,?,?)' : "INSERT INTO services(name,price,active,duration,kind,business_id) VALUES(?,?,?,?,'corte',?)";
@@ -473,7 +486,7 @@ async function freeSlots(bz, b, date, d, g, skip = 0) { // bz = negocio; b = {id
 }
 const BIZ = new Map(); // slug → negocio (60 s)
 const bizBySlug = async slug => { const k = String(slug || 'aureo').toLowerCase().slice(0, 60), h = BIZ.get(k); if (h && h.t > Date.now()) return h.v;
-  const v = await one("SELECT id,slug,name FROM businesses WHERE slug=? AND status='activo'", [k]) || null; BIZ.set(k, { t: Date.now() + 6e4, v }); return v; };
+  const v = await one("SELECT id,slug,name FROM businesses WHERE slug=? AND status IN ('activo','prueba')", [k]) || null; BIZ.set(k, { t: Date.now() + 6e4, v }); return v; };
 const pub = (q, r, n) => bizBySlug(q.query.b || q.body?.b).then(z => z ? (q.b = z.id, q.biz = z, n()) : r.status(404).json({ error: 'Este negocio no existe o no está activo' }), e => fail(q, r, e));
 app.get('/api/public/info', pub, A(async (q, r) => {
   const [c, g, av, off, hrs] = await Promise.all([catalog(q.b), cfgGet(q.b), Q('SELECT DISTINCT barber_id b,weekday w FROM availability WHERE business_id=?', [q.b]), Q('SELECT DISTINCT COALESCE(barber_id,0) b,date d FROM timeoff WHERE business_id=? AND start IS NULL AND date>=?', [q.b, today()]),
@@ -642,26 +655,6 @@ app.get('/api/tenancy', auth, adm, A(async (q, r) => {
   r.json({ ok: !!biz && !!owner && t2.every(x => !x.other), phase: 2, businesses: nb.n, business: biz, owner: owner?.name || null, tables: t2, members: { members: mem.members, active: mem.active || 0 }, settings: { copied: set.copied } });
 }));
 
-// ---- Copia de seguridad completa (solo administradores): archivo .sql con la estructura y todos los datos ----
-// Se restaura en una base nueva con: turso db shell <base-nueva> < archivo.sql  (o sqlite3 nueva.db < archivo.sql)
-const sqlVal = v => v == null ? 'NULL' : typeof v == 'number' || typeof v == 'bigint' ? String(v) : v instanceof ArrayBuffer ? "X'" + Buffer.from(v).toString('hex') + "'" : "'" + String(v).replace(/'/g, "''") + "'";
-app.get('/api/backup', auth, adm, A(async (q, r) => {
-  if (q.b != 1) return r.status(403).json({ error: 'La copia completa la descarga el dueño de la plataforma' }); // incluye todos los negocios
-  const objs = await Q("SELECT type,name,sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_litestream%' AND name NOT LIKE 'libsql_%' ORDER BY type='index',name");
-  const day = today(), out = [`-- Copia de seguridad de ÁUREO · ${day} ${ts().slice(11)} (hora Colombia)`, '-- Contiene datos personales y claves cifradas: guárdala en un lugar privado.', 'PRAGMA foreign_keys=OFF;', 'BEGIN TRANSACTION;'];
-  const counts = {};
-  for (const o of objs) {
-    out.push(o.sql + ';');
-    if (o.type != 'table' || o.name == 'login_attempts') continue;
-    const rows = (await db.execute(`SELECT * FROM "${o.name.replace(/"/g, '""')}"`)), cols = rows.columns.map(c => '"' + c.replace(/"/g, '""') + '"').join(',');
-    counts[o.name] = rows.rows.length;
-    for (const x of rows.rows) out.push(`INSERT INTO "${o.name}"(${cols}) VALUES(${rows.columns.map((c, i) => sqlVal(x[i])).join(',')});`);
-  }
-  out.push('COMMIT;', '-- Filas por tabla: ' + JSON.stringify(counts));
-  const body = require('zlib').gzipSync(out.join('\n') + '\n'); // comprimido para el envío; el navegador guarda el .sql normal
-  r.set({ 'Content-Type': 'application/sql; charset=utf-8', 'Content-Encoding': 'gzip', 'Content-Disposition': `attachment; filename="aureo-respaldo-${day}.sql"`, 'X-Backup-Rows': JSON.stringify(counts) }).send(body);
-}));
-
 // ---- Calendario y avisos ----------------------------------------------------------------------
 // 1) ÁUREO → calendario del barbero: enlace .ics privado (iPhone y Google se suscriben con un toque).
 // 2) Calendario personal → ÁUREO: el barbero pega el enlace iCal privado de su calendario; sus eventos con hora
@@ -686,7 +679,7 @@ const calTok = async u => { const x = await one('SELECT cal_token FROM users WHE
   const t = cr.randomBytes(18).toString('base64url'); await db.execute({ sql: 'UPDATE users SET cal_token=? WHERE id=?', args: [t, u.id] }); return t; };
 app.get('/api/cal/:tok', A(async (q, r) => {
   const tok = String(q.params.tok).replace(/\.ics$/, ''), u = tok.length >= 20 && await one(`SELECT u.id,u.name,m.role,m.business_id b,z.name biz FROM users u JOIN memberships m ON m.user_id=u.id AND m.active=1
-    JOIN businesses z ON z.id=m.business_id AND z.status='activo' WHERE u.cal_token=? AND u.active=1 ORDER BY m.business_id LIMIT 1`, [tok]);
+    JOIN businesses z ON z.id=m.business_id AND z.status IN ('activo','prueba') WHERE u.cal_token=? AND u.active=1 ORDER BY m.business_id LIMIT 1`, [tok]);
   if (!u) return r.status(404).type('text/plain').send('Calendario no encontrado');
   const all = u.role != 'staff', L = await Q(`SELECT a.id,a.starts_at,COALESCE(a.dur,30) dur,a.status,a.notes,u.name barber,c.name client,c.phone FROM appointments a JOIN users u ON u.id=a.barber_id LEFT JOIN clients c ON c.id=a.client_id
     WHERE a.business_id=? AND a.starts_at>=? AND a.status IN ('pendiente','atendida') AND (?=1 OR a.barber_id=?) ORDER BY a.starts_at LIMIT 2000`, [u.b, addD(today(), -30), all ? 1 : 0, u.id]);
@@ -895,5 +888,12 @@ app.post('/api/sync/email-test', auth, A(async (q, r) => {
   r.json({ ok: 1 });
 }));
 
+// ---- Página central de la plataforma (superadmin): lib/platform.js ----
+require('../lib/platform')(app, { db, Q, one, A, oops, fail, hash, passOk, tempPass, sig, DUMMY, ipOf, strike, LIM, WIN, ts, today, NOW, NUM, STR, MIN, POL_V,
+  relaxUniques, catReset, CFS, BIZ, UC, supportCookie, isReady });
+if (!process.env.VERCEL) { // en Vercel lo hacen las reglas de vercel.json
+  app.get('/plataforma', (q, r) => r.sendFile('plataforma.html', { root: 'public' }));
+  app.get('/b/:slug', (q, r) => r.sendFile('index.html', { root: 'public' }));
+}
 module.exports = app;
 if (require.main === module) app.listen(process.env.PORT || 3000, () => console.log('Barbería en http://localhost:' + (process.env.PORT || 3000)));
