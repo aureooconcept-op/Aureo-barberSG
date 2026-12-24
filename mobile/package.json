@@ -1,0 +1,21 @@
+{
+  "name": "plataforma-barberias-app",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Aplicación de Android del panel (dueños, administradores y barberos). La reserva de clientes sigue en la web.",
+  "scripts": {
+    "build": "node build.js",
+    "sync": "node build.js && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.2.1",
+    "@capacitor/core": "9.2.1"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "4.0.0",
+    "@capacitor/cli": "9.2.1"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

@@ -1,0 +1,85 @@
+# Compila la aplicación de Android (APK) a partir de public/index.html.
+# En main publica el APK en la versión "android-prueba" (descarga directa, sin cuenta de GitHub).
+# En las ramas claude/** solo compila, para revisar que no haya errores.
+name: App Android
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['public/index.html', 'public/app-icon-*', 'public/icon.svg', 'mobile/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Preparar el proyecto de Android
+        run: |
+          npm ci
+          node build.js
+          npx cap add android
+          npx capacitor-assets generate --android --iconBackgroundColor '#2b2e30' --iconBackgroundColorDark '#2b2e30' --splashBackgroundColor '#2b2e30' --splashBackgroundColorDark '#2b2e30'
+          npx cap sync android
+          sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"0.1.${{ github.run_number }}\"/" android/app/build.gradle
+          # La sesión se guarda en el celular: que no viaje en las copias de seguridad de Google
+          sed -i 's/android:allowBackup="true"/android:allowBackup="false"/' android/app/src/main/AndroidManifest.xml
+          grep -q 'versionCode ${{ github.run_number }}' android/app/build.gradle
+
+      - name: Compilar
+        run: cd android && chmod +x gradlew && ./gradlew --no-daemon assembleRelease
+
+      - name: Firmar
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KP: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+        run: |
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          if [ -n "$KS" ] && [ -n "$KP" ]; then
+            echo "$KS" | base64 -d > firma.keystore
+          else
+            echo "::warning::Falta la llave de firma (secretos ANDROID_KEYSTORE_B64 y ANDROID_KEYSTORE_PASS). Se firma con una llave temporal: para instalar una versión nueva habrá que desinstalar la anterior."
+            KP=temporal-$RANDOM$RANDOM
+            keytool -genkeypair -keystore firma.keystore -alias app -keyalg RSA -keysize 2048 -validity 10000 -storepass "$KP" -keypass "$KP" -dname "CN=Plataforma Barberias"
+          fi
+          "$BT/zipalign" -f -p 4 android/app/build/outputs/apk/release/app-release-unsigned.apk alineado.apk
+          "$BT/apksigner" sign --ks firma.keystore --ks-pass env:KP --out plataforma-barberias.apk alineado.apk
+          "$BT/apksigner" verify plataforma-barberias.apk
+          rm -f firma.keystore
+          ls -la plataforma-barberias.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plataforma-barberias-apk
+          path: mobile/plataforma-barberias.apk
+          retention-days: 14
+
+      - name: Publicar para descargar
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view android-prueba >/dev/null 2>&1 || gh release create android-prueba --prerelease --title "Aplicación de Android (prueba)" \
+            --notes "Aplicación del panel para dueños, administradores y barberos. Descarga plataforma-barberias.apk desde el celular, ábrela y permite instalar apps desconocidas si lo pide. Los clientes siguen reservando desde la página web."
+          gh release upload android-prueba plataforma-barberias.apk --clobber

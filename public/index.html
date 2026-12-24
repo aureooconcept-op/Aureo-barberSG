@@ -174,17 +174,29 @@ const $=s=>document.querySelector(s),$m=n=>'$'+Math.round(n).toLocaleString('es-
 let LOGO='<div class="w" role="img" aria-label="ÁUREO"><i class="a">A</i>UREO</div>';
 // Negocio de la página: /b/<enlace> (sin él, ÁUREO). BN = nombre que se muestra al cliente y al equipo.
 let BN='ÁUREO',SLUG=(location.pathname.match(/^\/b\/([a-z0-9-]+)/)||[])[1]||'',BZ=null;
-const HOME=()=>location.origin+(SLUG?'/b/'+SLUG:'/');
-function brand(n,s){if(s!=null)SLUG=s=='aureo'?'':s;if(!SLUG||!n)return;BN=n;LOGO=`<div class="w wn" role="img" aria-label="${esc(n)}">${esc(n.toUpperCase())}</div>`;document.title=n+' · Reservas'}
+// Aplicación de Android (Capacitor): la página va dentro del celular y llama al servidor por internet, con la sesión
+// guardada en el celular (token) en lugar de la cookie. En la web todo sigue igual.
+const NAT=!!window.Capacitor?.isNativePlatform?.(),SRV=NAT?(window.APP_SERVER||'https://barber-puce-one-54.vercel.app'):'',ORG=SRV||location.origin,
+ APPN=window.APP_NAME||'Plataforma Barberías',APPLOGO=`<div class="w wn" role="img" aria-label="${APPN}" style="font-size:clamp(20px,7vw,30px);letter-spacing:.18em;line-height:1.25">${APPN.toUpperCase()}</div>`,
+ STANDALONE=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true,
+ APK='https://github.com/aureooconcept-op/Aureo-barberSG/releases/download/android-prueba/plataforma-barberias.apk';
+let TOK=NAT?localStorage.appTok||'':'';
+const HOME=()=>ORG+(SLUG?'/b/'+SLUG:'/');
+// Instalación en la pantalla de inicio: cada negocio con su nombre, su enlace y su ícono (ÁUREO conserva los suyos)
+function homeIcon(){if(!SLUG||NAT)return;const L=(r,h)=>{const e=document.querySelector(`link[rel="${r}"]`);if(e)e.href=h};L('manifest','/api/public/manifest?b='+SLUG);L('apple-touch-icon','/app-icon-180.png');L('icon','/app-icon-192.png');
+ const t=document.querySelector('meta[name="apple-mobile-web-app-title"]');if(t)t.content=BN!='ÁUREO'?BN:'Reservas'}
+homeIcon();
+function brand(n,s){if(s!=null)SLUG=s=='aureo'?'':s;if(!SLUG||!n)return;BN=n;LOGO=`<div class="w wn" role="img" aria-label="${esc(n)}">${esc(n.toUpperCase())}</div>`;document.title=n+' · Reservas';homeIcon()}
 let U,C,AV,TABS,st={};
-async function api(p,m='GET',b){if(SLUG&&p.startsWith('public/')){if(m=='GET')p+=(p.includes('?')?'&':'?')+'b='+SLUG;else b={...b,b:SLUG}}let r;try{r=await fetch('/api/'+p,{method:m,headers:{'Content-Type':'application/json'},body:b&&JSON.stringify(b),signal:AbortSignal.timeout?.(20e3)})}catch(e){throw Error(e.name=='TimeoutError'?'El servidor tardó demasiado. Intenta de nuevo.':'Sin conexión. Revisa tu internet e intenta de nuevo.')}const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.error||'Algo salió mal. Intenta de nuevo.');if(p.startsWith('public/info'))brand(j.biz?.name,j.slug);else if(p.startsWith('public/appt'))brand(j.bizName,j.slug);return j}
+async function api(p,m='GET',b){if(SLUG&&p.startsWith('public/')){if(m=='GET')p+=(p.includes('?')?'&':'?')+'b='+SLUG;else b={...b,b:SLUG}}let r;const h={'Content-Type':'application/json'};if(NAT){h['X-Client']='app';if(TOK)h.Authorization='Bearer '+TOK}
+ try{r=await fetch(SRV+'/api/'+p,{method:m,headers:h,body:b&&JSON.stringify(b),signal:AbortSignal.timeout?.(20e3)})}catch(e){throw Error(e.name=='TimeoutError'?'El servidor tardó demasiado. Intenta de nuevo.':'Sin conexión. Revisa tu internet e intenta de nuevo.')}const j=await r.json().catch(()=>({}));if(NAT){if(j.token)TOK=localStorage.appTok=j.token;if(r.status==401||/^logout/.test(p)){TOK='';delete localStorage.appTok}}if(!r.ok)throw Error(j.error||'Algo salió mal. Intenta de nuevo.');if(p.startsWith('public/info'))brand(j.biz?.name,j.slug);else if(p.startsWith('public/appt'))brand(j.bizName,j.slug);return j}
 function toast(t,ms=2200){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(toast.k);toast.k=setTimeout(()=>e.style.display='none',ms)}
 const failBox=(m,fn)=>`<div class="empty"><b>No pudimos cargar las horas</b><small>${esc(m)}</small><button class="in" onclick="${fn}">Reintentar</button></div>`;
 async function T(f){try{await f()}catch(e){toast(e.message)}}
 
 
 const IC={home:'<path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-6h4v6"/>',reg:'<path d="M12 5v14M5 12h14"/>',res:'<path d="M5 20V10M12 20V4M19 20v-7"/>',ag:'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',cl:'<circle cx="9" cy="8" r="3"/><path d="M3 20c0-4 3-6 6-6s6 2 6 6M16 11a3 3 0 100-6M21 20c0-3-2-5-4-5.5"/>',aj:'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'};
-function login(){bk=null;hd();V(`<div class="splash">${LOGO}${SLUG?'':'<div class="sub">EST. 2026</div><div class="tg">STYLE · CULTURE · IDENTITY</div>'}</div><form class="card sign" onsubmit="T(async()=>{await api('login','POST',{username:$('#u').value,password:$('#p').value});PW0=$('#p').value;start(await api('boot'))});return false"><input id="u" placeholder="Usuario" aria-label="Usuario" autocapitalize="off" autocomplete="username" required><input id="p" type="password" placeholder="Clave" aria-label="Clave" autocomplete="current-password" required><button class="go">Entrar</button></form><p class="c"><a href="#" onclick="publicHome();return false">‹ Volver a reservas</a></p>`)}
+function login(){bk=null;hd();V(`<div class="splash">${NAT?APPLOGO:LOGO}${SLUG||NAT?'':'<div class="sub">EST. 2026</div><div class="tg">STYLE · CULTURE · IDENTITY</div>'}</div><form class="card sign" onsubmit="T(async()=>{await api('login','POST',{username:$('#u').value,password:$('#p').value});PW0=$('#p').value;start(await api('boot'))});return false"><input id="u" placeholder="Usuario" aria-label="Usuario" autocapitalize="off" autocomplete="username" required><input id="p" type="password" placeholder="Clave" aria-label="Clave" autocomplete="current-password" required><button class="go">Entrar</button></form>${NAT?'<p class="c"><small>Entra con el usuario y la clave que te dio tu barbería.</small></p>':'<p class="c"><a href="#" onclick="publicHome();return false">‹ Volver a reservas</a></p>'}`)}
 
 // ---------- Estructura del panel ----------
 let PW0='',DY=null,REF=null,TI=0;
@@ -203,14 +215,14 @@ function start(b){bk=null;document.body.classList.remove('pub');U=b.u;C=b;$('hea
  if(U.must_change)return pwScreen(true);
  TABS=isA()?[['Inicio',inicio,'home'],['Registrar',reg,'reg'],['Agenda',agenda,'ag'],['Reportes',resumen,'res'],['Clientes',clientes,'cl'],['Ajustes',ajustes,'aj']]
   :[['Hoy',inicio,'home'],['Registrar',reg,'reg'],['Agenda',agenda,'ag'],['Mis números',resumen,'res']];
- if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+ if(!NAT&&'serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
  $('#nav').innerHTML=TABS.map((x,i)=>`<button onclick="go(${i})"><svg viewBox="0 0 24 24">${IC[x[2]]}</svg>${x[0]}</button>`).join('');{const m=location.hash.match(/^#ag=(\d{4}-\d\d-\d\d)$/);if(m){AG.d=m[1];history.replaceState(null,'',location.pathname);go(2)}else go(0)}}
 function go(i,arg){TI=i;closeSheet();document.querySelectorAll('nav button').forEach((b,j)=>b.classList.toggle('on',i==j));REF=()=>T(()=>TABS[i][1]());scrollTo(0,0);T(()=>TABS[i][1](arg))}
 // Hoja inferior (cuenta, detalle de cliente)
 function sheet(h){closeSheet();document.body.insertAdjacentHTML('beforeend',`<div class="sheet-bg" onclick="if(event.target==this)closeSheet()"><div class="sheet" role="dialog">${h}</div></div>`)}
 function closeSheet(){document.querySelector('.sheet-bg')?.remove()}
 function acct(){sheet(`<div class="rowi"><span class="av">${ini(U.name)}</span><div><b>${esc(U.name)}</b><small>${isA()?'Administrador':'Barbero'}</small></div></div>
- <div class="acts"><button class="go" onclick="syncScreen()">Calendario y avisos</button><button onclick="pwScreen()">Cambiar mi clave</button><button class="ghost" onclick="closeSheet();api('logout','POST').then(publicHome)">Cerrar sesión</button><button class="ghost" onclick="T(logoutAll)">Cerrar sesión en todos mis dispositivos</button></div>`)}
+ <div class="acts"><button class="go" onclick="syncScreen()">Calendario y avisos</button>${NAT||STANDALONE?'':'<button onclick="installScreen()">Instalar en mi celular</button>'}<button onclick="pwScreen()">Cambiar mi clave</button><button class="ghost" onclick="closeSheet();api('logout','POST').then(publicHome)">Cerrar sesión</button><button class="ghost" onclick="T(logoutAll)">Cerrar sesión en todos mis dispositivos</button></div>`)}
 async function logoutAll(){if(!confirm('Se cerrará tu sesión en este y en todos los demás celulares y computadores. ¿Continuar?'))return;await api('logout-all','POST');closeSheet();toast('Sesión cerrada en todos tus dispositivos',3e3);publicHome()}
 function pwScreen(force){closeSheet();if(force){$('#nav').innerHTML=''}
  V(pt(force?'Crea tu clave':'Cambiar mi clave',force?'Por seguridad, cambia la clave inicial antes de empezar.':'')+`<form class="card" onsubmit="T(savePw);return false">
@@ -233,10 +245,19 @@ async function apCancel(id){const a=DY?.appts.find(x=>x.id==id);if(!confirm(`¿C
 function atender(id){const a=DY.appts.find(x=>x.id==id);go(1,a)}
 
 // ---------- Inicio / Hoy ----------
+// Invitación a instalar: en celular, fuera de la app y sin haberla instalado; se puede cerrar para siempre
+const ANDR=/Android/.test(navigator.userAgent),
+ instTip=()=>!NAT&&!STANDALONE&&(ANDR||IOS)&&!localStorage.instNo?`<div class="card" id="itip" style="border-color:var(--j3)"><h3>Usa ${esc(BN)} como app</h3><small class="hint">Ábrelo con un toque desde la pantalla de tu celular${IOS?' y recibe avisos de citas':''}.</small><div class="acts"><button class="go" onclick="installScreen()">Ver cómo</button><button class="ghost" onclick="localStorage.instNo=1;$('#itip').remove()">Ahora no</button></div></div>`:'';
+let BIP=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();BIP=e});
+function installScreen(){closeSheet();const hd=pt('Instalar en tu celular','Queda un ícono en tu pantalla de inicio y abre directo en tu panel.',`<button class="sm ghost" onclick="go(TI)">Listo</button>`);
+ const ios=`<section class="card"><h3>iPhone</h3><ol class="gd" style="line-height:1.7"><li>Abre esta página en <b>Safari</b> (la brújula azul).</li><li>Toca <b>Compartir</b>: el cuadro con la flecha hacia arriba, abajo en la pantalla.</li><li>Baja y toca <b>Agregar a inicio</b> › <b>Agregar</b>.</li><li>Abre ${esc(BN)} desde el ícono nuevo y entra con tu usuario y clave (solo la primera vez).</li><li>Para los avisos de citas: toca tu nombre arriba › <b>Calendario y avisos</b> › <b>Activar avisos</b>.</li></ol><small>Necesitas iOS 16.4 o más reciente para los avisos (Ajustes › General › Información).</small></section>`,
+ and=`<section class="card"><h3>Android</h3>${BIP?'<div class="acts"><button class="go" onclick="T(async()=>{BIP.prompt();const c=await BIP.userChoice;BIP=null;if(c.outcome==\'accepted\')toast(\'Listo: ya está en tu pantalla de inicio\');installScreen()})">Instalar desde Chrome</button></div>':'<p>En <b>Chrome</b>: menú <b>⋮</b> (arriba a la derecha) › <b>Agregar a pantalla principal</b> › <b>Instalar</b>.</p>'}
+ <details class="gd"><summary>¿Prefieres la aplicación de Android (en prueba)?</summary><ol><li>Descárgala: <a href="${APK}">plataforma-barberias.apk</a>.</li><li>Ábrela desde las descargas. Si el celular lo pide, permite <b>Instalar apps desconocidas</b> para Chrome.</li><li>Entra con tu usuario y clave.</li></ol><small>Mientras está en prueba, los avisos de citas funcionan instalando desde Chrome.</small></details></section>`;
+ V(hd+(IOS?ios:ANDR?and:ios+and))}
 async function inicio(){V(skel);const d=DY=await api('day'),cr=sum(d.cuts,'price'),sl=sum(d.sales,'total'),pend=d.appts.filter(x=>x.status=='pendiente'),done=d.appts.filter(x=>x.status=='atendida').length;
  const dl=d.wk.prev?Math.round((d.wk.cur-d.wk.prev)/d.wk.prev*100):null;
  const per=isA()?C.barbers.map(b=>({n:b.name,c:d.cuts.filter(x=>x.bid==b.id).length,r:sum(d.cuts.filter(x=>x.bid==b.id),'price')+sum(d.sales.filter(x=>x.bid==b.id),'total')})).sort((a,b)=>b.r-a.r):[],mx=Math.max(1,...per.map(x=>x.r));
- V(pt(isA()?'Inicio':'Hola, '+esc(U.name.split(' ')[0]),longD(d.date),`<button class="sm go" onclick="go(1)">+ Registrar</button>`)+
+ V(pt(isA()?'Inicio':'Hola, '+esc(U.name.split(' ')[0]),longD(d.date),`<button class="sm go" onclick="go(1)">+ Registrar</button>`)+instTip()+
  `<div class="kpi"><div class="k-main"><small>${isA()?'Ventas de hoy':'Llevas hoy'}</small><b>${$m(cr+sl)}</b><span>${d.cuts.length} ${d.cuts.length==1?'corte':'cortes'}${sl?' · '+$m(sl)+' en productos':''}</span></div>
  <div><small>Citas por atender</small><b>${pend.length}</b><span>${done} atendida${done==1?'':'s'}</span></div>
  <div><small>Esta semana</small><b>${$m(d.wk.cur)}</b><span class="${dl>0?'up':''}">${dl==null?'Sin datos de la semana pasada':(dl>=0?'▲ ':'▼ ')+Math.abs(dl)+'% vs. semana pasada'}</span></div></div>
@@ -339,13 +360,14 @@ const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform=='MacI
  b64u=s=>Uint8Array.from(atob((s+'='.repeat((4-s.length%4)%4)).replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0)),
  ago=ms=>{if(!ms)return'aún no';const m=Math.round((Date.now()-ms)/6e4);return m<1?'hace un momento':m<60?`hace ${m} min`:m<1440?`hace ${Math.round(m/60)} h`:`hace ${Math.round(m/1440)} días`};
 async function pushSub(){if(!('serviceWorker' in navigator)||!('PushManager' in window))return null;const r=await navigator.serviceWorker.getRegistration('/');return r?r.pushManager.getSubscription():null}
-function pushState(sub){if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window))return IOS?'ios':'no';if(Notification.permission=='denied')return'denied';return sub&&SY.subs.includes(sub.endpoint)?'on':'off'}
+function pushState(sub){if(NAT)return'nat';if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window))return IOS?'ios':'no';if(Notification.permission=='denied')return'denied';return sub&&SY.subs.includes(sub.endpoint)?'on':'off'}
 async function syncScreen(){closeSheet();const hd=pt('Calendario y avisos','Tu agenda de '+BN+' en tu celular.',`<button class="sm ghost" onclick="go(TI)">Listo</button>`);V(hd+skel);
  SY=await api('sync');const sub=await pushSub().catch(()=>null),ps=pushState(sub),bar=!isA(),wc=SY.cal.replace(/^https?:/,'webcal:'),gg='https://calendar.google.com/calendar/r?cid='+encodeURIComponent(wc);
  V(hd+`${bar?mailCard(SY.mail):''}<section class="card"><h3>${bar?'2':'1'} · Avisos de la página en este celular</h3><small class="hint">Te avisamos al instante cuando un cliente reserva, cambia o cancela${bar?' una cita contigo':' (todas las citas)'}.</small>
  ${ps=='on'?`<span class="chip ok">✓ Activados en este celular</span><div class="acts"><button onclick="T(pushTest)">Enviar aviso de prueba</button><button class="ghost" onclick="T(pushOff)">Desactivar</button></div>`
- :ps=='ios'?`<div class="gd"><b>En iPhone, primero agrega ÁUREO a tu pantalla de inicio:</b><ol><li>Abre esta página en <b>Safari</b>.</li><li>Toca <b>Compartir</b> (cuadro con flecha) › <b>Agregar a inicio</b>.</li><li>Abre ÁUREO desde el ícono nuevo, toca tu nombre arriba › <b>Calendario y avisos</b> › <b>Activar avisos</b>.</li></ol></div>`
- :ps=='denied'?`<p class="note">Los avisos están bloqueados. Actívalos en los ajustes del celular (Notificaciones › ÁUREO o tu navegador) y vuelve aquí.</p>`
+ :ps=='nat'?`<p class="note">En la aplicación de Android los avisos llegan con la próxima actualización. Mientras tanto ${bar?'usa las invitaciones por correo (punto 1) o ':''}actívalos abriendo tu página en Chrome.</p>`
+ :ps=='ios'?`<div class="gd"><b>En iPhone, primero agrega ${esc(BN)} a tu pantalla de inicio:</b><ol><li>Abre esta página en <b>Safari</b>.</li><li>Toca <b>Compartir</b> (cuadro con flecha) › <b>Agregar a inicio</b>.</li><li>Abre ${esc(BN)} desde el ícono nuevo, toca tu nombre arriba › <b>Calendario y avisos</b> › <b>Activar avisos</b>.</li></ol></div>`
+ :ps=='denied'?`<p class="note">Los avisos están bloqueados. Actívalos en los ajustes del celular (Notificaciones › ${esc(BN)} o tu navegador) y vuelve aquí.</p>`
  :ps=='no'?`<p class="note">Este navegador no permite avisos. Usa Chrome en Android o Safari en iPhone.</p>`
  :`<div class="acts"><button class="go" onclick="T(pushOn)">Activar avisos</button></div>`}
  <small>Se activan en cada celular por separado.</small></section>
@@ -544,8 +566,8 @@ function ics(){const o=LB,z=(d,t,m=0)=>new Date(Date.parse(d+'T'+t+':00Z')+(300+
  const s=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//AUREO//Reservas//ES','BEGIN:VEVENT','UID:'+o.k+'@aureo','DTSTAMP:'+new Date().toISOString().replace(/[-:]|\.\d+/g,''),'DTSTART:'+z(o.d,o.t),'DTEND:'+z(o.d,o.t,o.dur),
   'SUMMARY:'+e('Cita en '+BN+' · '+o.what),'LOCATION:'+e(PI.biz.addr||BN),'DESCRIPTION:'+e('Con '+o.bar+'. Cambiar o cancelar: '+o.url),'BEGIN:VALARM','TRIGGER:-PT1H','ACTION:DISPLAY','DESCRIPTION:Cita en ÁUREO','END:VALARM','END:VEVENT','END:VCALENDAR'].join('\r\n');
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s],{type:'text/calendar'}));a.download='cita-aureo.ics';a.click()}
-const bookUrl=()=>location.origin+(BZ&&BZ.slug!='aureo'?'/b/'+BZ.slug:'/');
-const qrCard=()=>`<div class="card"><h3>Código QR para clientes</h3><canvas id="qr" style="max-width:100%"></canvas><a id="qrd" class="go" download="${esc(BZ?.slug||'aureo')}-qr.png" style="margin-top:8px">Descargar QR</a><small>Abre la página de reservas: ${esc(bookUrl())}</small></div>`;
+const bookUrl=()=>ORG+(BZ&&BZ.slug!='aureo'?'/b/'+BZ.slug:'/');
+const qrCard=()=>`<div class="card"><h3>Código QR para clientes</h3><canvas id="qr" style="max-width:100%"></canvas><a id="qrd" class="go"${NAT?' hidden':''} download="${esc(BZ?.slug||'aureo')}-qr.png" style="margin-top:8px">Descargar QR</a><small>Abre la página de reservas: ${esc(bookUrl())}</small></div>`;
 async function drawQR(){if(!window.QRCode)await new Promise((ok,no)=>{const e=document.createElement('script');e.src='https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js';e.onload=ok;e.onerror=no;document.head.append(e)}).catch(()=>{});
  if(window.QRCode&&$('#qr'))QRCode.toCanvas($('#qr'),bookUrl(),{width:260,margin:2,color:{dark:'#1d1f21',light:'#f1eee4'}},()=>{$('#qrd').href=$('#qr').toDataURL()})}
 
@@ -625,10 +647,15 @@ const GUIA=[['svc','Servicios y precios','Ajustes › Servicios. Cambia nombre, 
 const guiaCard=()=>`<div class="card"><h3>Guía de tu sistema</h3><p>Todo lo de tu negocio se ajusta desde aquí, sin pedirle a nadie. Toca un tema para ir directo a esa sección.</p><small>Tu página de reservas: <b>${esc(bookUrl())}</b></small></div>
  ${GUIA.map(([k,t,d],i)=>`<div class="card"><h3>${i+1} · ${t}</h3><p style="line-height:1.55">${d}</p><button class="in" onclick="AJ='${k}';pressed('data-aj','${k}');T(ajSec);scrollTo(0,0)">Ir a ${t.split(' ')[0].toLowerCase()}</button></div>`).join('')}
  <div class="card"><h3>En el día a día</h3><p style="line-height:1.55"><b>Inicio</b>: lo del día y las citas. <b>Registrar</b>: cada corte o venta al terminar (si venía de cita, usa <i>Atender</i> en la cita). <b>Agenda</b>: citas de los próximos días; puedes agendar tú. <b>Reportes</b>: ingresos, servicios, formas de pago y la liquidación semanal. <b>Clientes</b>: historial y recordatorio por WhatsApp cuando les toca volver.</p></div>`;
-const expCard=()=>`<div class="card" id="tnc"><h3>Separación por negocio</h3><p>Revisando…</p></div><div class="card"><h3>Exportar a Excel o Google Sheets</h3><div class="acts">${[['cuts','Cortes'],['sales','Ventas'],['clients','Clientes'],['resumen','Resumen mensual']].map(([n,l])=>`<a class="go alt" href="/api/export/${n}.csv">${l} (.csv)</a>`).join('')}</div></div>`+qrCard();
+const expCard=()=>`<div class="card" id="tnc"><h3>Separación por negocio</h3><p>Revisando…</p></div><div class="card"><h3>Exportar a Excel o Google Sheets</h3>${NAT?`<p class="note">Los archivos se descargan desde la página web, en un computador: ${esc(ORG)}</p>`:`<div class="acts">${[['cuts','Cortes'],['sales','Ventas'],['clients','Clientes'],['resumen','Resumen mensual']].map(([n,l])=>`<a class="go alt" href="/api/export/${n}.csv">${l} (.csv)</a>`).join('')}</div>`}</div>`+qrCard();
 // Arranque: la cookie "s" indica sesión abierta. Sin ella, la reserva se muestra de inmediato (una consulta menos).
 const HS=location.hash,SS=/(^|; )s=1/.test(document.cookie);
-if(HS=='#privacidad')policy();else if(HS.startsWith('#cita='))manage(HS.slice(6));else if(HS=='#agendar')publicHome();
+if(NAT){publicHome=login;document.body.classList.add('nat');
+ // enlaces externos (WhatsApp, Maps, calendario): se abren en la app correspondiente del celular, no dentro de esta
+ addEventListener('click',e=>{const a=e.target.closest('a[href]');if(!a)return;const u=a.getAttribute('href');if(/^(https?:|webcal:|tel:|mailto:)/.test(u)&&!u.startsWith(ORG+'/api/')){e.preventDefault();location.href=u}},true);
+ window.open=u=>{location.href=u};
+ TOK?api('boot').then(start,login):login()}
+else if(HS=='#privacidad')policy();else if(HS.startsWith('#cita='))manage(HS.slice(6));else if(HS=='#agendar')publicHome();
 else if(SS)api('boot').then(start,publicHome);
 else{publicHome();if(!localStorage.aureoChk){localStorage.aureoChk=1;api('boot').then(start,()=>{})}}// sesiones previas a la cookie "s": se revisa una sola vez
 addEventListener('hashchange',()=>{const h=location.hash;if(h=='#privacidad')policy();else if(h.startsWith('#cita='))manage(h.slice(6))});

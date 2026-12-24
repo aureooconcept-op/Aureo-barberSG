@@ -147,9 +147,11 @@ const A = f => (q, r) => f(q, r).catch(e => fail(q, r, e));
 const UC = new Map(); // caché de sesión (15 s) para no consultar la base en cada petición
 // Cookie t = id.vence.versión.firma. La versión (users.token_ver) se sube al cambiar la clave, al cerrar sesión en todos
 // los dispositivos o al desactivar a la persona: las cookies anteriores dejan de servir. Las cookies de antes (sin versión) valen como versión 0.
+// La aplicación de Android no usa cookies: manda el mismo valor en "Authorization: Bearer". El soporte (solo lectura) nunca entra por token.
+const bearer = q => /^Bearer [\w.-]{10,200}$/.test(q.headers.authorization || '') ? q.headers.authorization.slice(7) : '';
 const me = async q => {
-  const t = (q.headers.cookie || '').split('; ').find(c => c.startsWith('t='))?.slice(2) || '', p = t.split('.');
-  if (p[0] == 's' && p.length == 6) return support(p);
+  const bt = bearer(q), t = bt || (q.headers.cookie || '').split('; ').find(c => c.startsWith('t='))?.slice(2) || '', p = t.split('.');
+  if (p[0] == 's' && p.length == 6) return bt ? undefined : support(p);
   if (p.length < 3 || p.length > 4) return;
   const [id, exp] = p, v = p.length == 4 ? p[2] : '0', s = p.at(-1);
   if (!/^\d+$/.test(id) || !/^\d+$/.test(v) || s !== sig(p.slice(0, -1).join('.')) || +exp < Date.now()) return;
@@ -172,7 +174,8 @@ const support = async ([, id, b, exp, v, s]) => {
 };
 const supportCookie = (u, b) => { const x = ['s', u.id, b, Date.now() + 2 * 36e5, +u.token_ver || 0].join('.'); return `t=${x}.${sig('soporte.' + x.slice(2))}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=7200`; };
 const COOKIE = 'HttpOnly; Secure; SameSite=Strict; Path=/';
-const issue = (r, u, v) => { const b = u.id + '.' + (Date.now() + 30 * 864e5) + '.' + (+v || 0); r.setHeader('Set-Cookie', [`t=${b}.${sig(b)}; ${COOKIE}; Max-Age=2592000`, HINT]); };
+const issue = (r, u, v) => { const b = u.id + '.' + (Date.now() + 30 * 864e5) + '.' + (+v || 0), t = b + '.' + sig(b); r.setHeader('Set-Cookie', [`t=${t}; ${COOKIE}; Max-Age=2592000`, HINT]); return t; };
+const isApp = q => q.headers['x-client'] == 'app'; // la app recibe su sesión en la respuesta (la guarda en el celular); la web, solo en la cookie
 const bye = r => r.setHeader('Set-Cookie', [`t=; ${COOKIE}; Max-Age=0`, 's=; Secure; SameSite=Strict; Path=/; Max-Age=0']);
 const revoke = async id => { await db.execute({ sql: 'UPDATE users SET token_ver=COALESCE(token_ver,0)+1 WHERE id=?', args: [id] }); UC.delete(String(id)); };
 // Con la clave inicial pendiente de cambio solo se permite lo necesario para cambiarla
@@ -188,6 +191,14 @@ const isA = q => q.u.role == 'admin' ? 1 : 0;
 
 const app = express();
 app.disable('x-powered-by');
+// La aplicación de Android carga la página desde el celular (origen https://localhost) y llama a este servidor:
+// solo esos orígenes, sin cookies (Allow-Credentials no se envía), con la sesión en la cabecera Authorization.
+const APP_ORIGINS = new Set(['https://localhost', 'capacitor://localhost', 'http://localhost']);
+app.use('/api', (q, r, n) => {
+  const o = q.headers.origin; if (!o || !APP_ORIGINS.has(o) || q.path.startsWith('/platform')) return n();
+  r.set({ 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Client', 'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE', 'Access-Control-Max-Age': '86400', Vary: 'Origin' });
+  if (q.method == 'OPTIONS') return r.status(204).end(); n();
+});
 app.use(express.json({ limit: '100kb' }));
 if (!process.env.VERCEL) app.use(express.static('public'));
 app.use('/api', (q, r, n) => { r.set('Cache-Control', 'no-store'); n(); }); // datos privados: nunca en caché
@@ -212,8 +223,8 @@ app.post('/api/login', A(async (q, r) => {
     await db.batch([strike(ku, LIM.u, now), strike(ki, LIM.ip, now)], 'write'); return r.status(401).json({ error: 'Usuario o clave incorrectos' }); }
   await db.execute({ sql: 'DELETE FROM login_attempts WHERE key=? OR first<?', args: [ku, now - 864e5] }); // también limpia registros de más de un día
   if (String(q.body.password) == DEF_PASS && !u.must_change) await db.execute({ sql: 'UPDATE users SET must_change=1 WHERE id=?', args: [u.id] }); // clave inicial antigua: obliga a cambiarla
-  UC.delete(String(u.id)); issue(r, u, u.token_ver);
-  r.json({ id: u.id, name: u.name, role: u.mrole == 'staff' ? 'barbero' : 'admin' });
+  UC.delete(String(u.id)); const tk = issue(r, u, u.token_ver);
+  r.json({ id: u.id, name: u.name, role: u.mrole == 'staff' ? 'barbero' : 'admin', ...(isApp(q) && { token: tk }) });
 }));
 const DEF_PASS = 'cambiar123', DUMMY = hash(cr.randomBytes(9).toString('hex')); // clave inicial de versiones anteriores: quien aún la tenga debe cambiarla
 app.put('/api/password', auth, A(async (q, r) => { // cada usuario cambia su propia clave; se cierran sus otras sesiones
@@ -221,7 +232,7 @@ app.put('/api/password', auth, A(async (q, r) => { // cada usuario cambia su pro
   if (!passOk(cur, u.pass)) return r.status(400).json({ error: 'La clave actual no es correcta' });
   if (nw.length < 6 || nw == DEF_PASS || nw == cur) return r.status(400).json({ error: 'La clave nueva debe tener al menos 6 caracteres y ser distinta de la actual' });
   await db.execute({ sql: 'UPDATE users SET pass=?,must_change=0 WHERE id=?', args: [hash(nw), q.u.id] }); await revoke(q.u.id);
-  const v = await one('SELECT token_ver FROM users WHERE id=?', [q.u.id]); issue(r, q.u, v.token_ver); r.json({ ok: 1 }); // este dispositivo sigue con sesión
+  const v = await one('SELECT token_ver FROM users WHERE id=?', [q.u.id]), tk = issue(r, q.u, v.token_ver); r.json({ ok: 1, ...(isApp(q) && { token: tk }) }); // este dispositivo sigue con sesión
 }));
 app.post('/api/logout', (q, r) => { bye(r); r.json({}); });
 app.post('/api/logout-all', auth, A(async (q, r) => { await revoke(q.u.id); bye(r); r.json({ ok: 1 }); })); // cierra la sesión en todos los dispositivos
@@ -498,6 +509,11 @@ app.get('/api/public/info', pub, A(async (q, r) => {
     barbers: c.barbers.map(({ id, name }) => ({ id, name, open: open[id] || [] })), off, cancel: g.cancel_min, hrs: Object.fromEntries(hrs.map(x => [x.w, [x.s, x.e]])), // horario de la barbería por día (0 = domingo)
     days: g.horizon_days, wa: q.b == 1 ? process.env.SHOP_WHATSAPP || '' : ph(g.biz_phone), slug: q.biz.slug, biz: { name: g.biz_name, nit: g.biz_nit, email: g.biz_email, phone: g.biz_phone, addr: g.biz_addr } });
 }));
+// Instalación en la pantalla de inicio (iPhone y Android): cada negocio con su nombre y su enlace. ÁUREO usa el manifiesto fijo.
+app.get('/api/public/manifest', pub, (q, r) => { const z = q.biz, home = z.slug == 'aureo' ? '/' : '/b/' + z.slug, ic = z.slug == 'aureo' ? 'icon' : 'app-icon';
+  r.type('application/manifest+json').set('Cache-Control', 'public, max-age=0, s-maxage=300').send(JSON.stringify({ id: home, name: z.name, short_name: z.name.slice(0, 14), lang: 'es-CO',
+    start_url: home, scope: home, display: 'standalone', background_color: '#2b2e30', theme_color: '#2b2e30',
+    icons: [{ src: `/${ic}-192.png`, sizes: '192x192', type: 'image/png' }, { src: `/${ic}-512.png`, sizes: '512x512', type: 'image/png', purpose: 'any maskable' }] })); });
 app.get('/api/public/slots', pub, A(async (q, r) => {
   const { barber, date, beard, mask, service, t } = q.query;
   const a = t ? await one("SELECT id,business_id,barber_id,COALESCE(dur,30) dur FROM appointments WHERE token=? AND status='pendiente'", [String(t)]) : null; if (t && !a) return r.json({ slots: [] });

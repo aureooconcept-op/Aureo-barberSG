@@ -48,6 +48,24 @@ de barbería no se entra aquí). Sesión aparte (cookie `pt`, solo para `/api/pl
 
 El código está en `lib/platform.js` (fuera de `api/` para que Vercel no lo convierta en otra función) y `public/plataforma.html`.
 
+## Aplicación de Android y app web para iPhone
+
+- **Android (`mobile/`)**: Capacitor 9 empaqueta la MISMA `public/index.html` (no se duplica código; `mobile/build.js` solo
+  agrega la dirección del servidor y el nombre). Es solo el panel (dueños, administradores y barberos); los clientes siguen
+  reservando en la web. La app entra con un token en `Authorization: Bearer` (no usa cookies) y el servidor solo acepta
+  llamadas de otro origen desde `https://localhost` y `capacitor://localhost`, sin cookies, y nunca para `/api/platform`.
+- **Compilación**: `.github/workflows/android.yml` compila el APK en GitHub. En `main` lo publica en la versión
+  `android-prueba` (descarga directa: `releases/download/android-prueba/plataforma-barberias.apk`). En ramas solo compila.
+- **Llave de firma**: secretos del repositorio `ANDROID_KEYSTORE_B64` (archivo .keystore en base64) y `ANDROID_KEYSTORE_PASS`.
+  Sin ellos se firma con una llave temporal y para actualizar hay que desinstalar la versión anterior. Guarda la llave:
+  es la misma que se usará para Google Play.
+- **iPhone**: app web instalada en la pantalla de inicio (Safari › Compartir › Agregar a inicio), con avisos desde iOS 16.4.
+  Cada negocio se instala con su nombre (`/api/public/manifest?b=<enlace>`) y abre su propio enlace. El panel muestra
+  "Usa … como app" y la guía en Cuenta › Instalar en mi celular.
+- Nombre provisional: "Plataforma Barberías" (`mobile/capacitor.config.json`, `appId co.plataformabarberias.panel`).
+  Cámbialo antes de subir a Google Play: el `appId` no se puede cambiar después de publicar.
+- Los avisos dentro de la app de Android (Firebase) quedan para la siguiente entrega.
+
 ## Varios negocios en el mismo sistema
 
 Cada dato (clientes, servicios, productos, cortes, ventas, citas, horarios, ausencias, pagos) pertenece a un negocio

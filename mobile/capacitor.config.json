@@ -1,0 +1,12 @@
+{
+  "appId": "co.plataformabarberias.panel",
+  "appName": "Plataforma Barberías",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#2b2e30",
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SystemBars": { "insetsHandling": "native", "style": "DARK" }
+  }
+}
